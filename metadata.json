@@ -1,0 +1,8 @@
+{
+  "name": " Chinese Beginner New Version",
+  "description": "From Zero to Chinese Confidence — Ứng dụng học tiếng Trung giản thể và Pinyin cho người Việt mới bắt đầu theo khung HSK 2.0.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

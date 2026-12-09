@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (function () {
+        var currentFetch =
+          typeof window.fetch === 'function'
+            ? window.fetch.bind(window)
+            : undefined;
+
+        function makeFetchWritable(target) {
+          if (!target) return;
+          try {
+            Object.defineProperty(target, 'fetch', {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                return currentFetch;
+              },
+              set: function (fn) {
+                if (typeof fn === 'function') {
+                  currentFetch = fn;
+                }
+              },
+            });
+          } catch (err) {
+            // Ignore if target property is non-configurable
+          }
+        }
+
+        makeFetchWritable(window);
+        if (typeof Window !== 'undefined' && Window.prototype) {
+          makeFetchWritable(Window.prototype);
+        }
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            var msg = String((event && event.message) || '');
+            var file = String((event && event.filename) || '');
+            if (
+              msg.indexOf('Cannot set property fetch') !== -1 ||
+              file.indexOf('chrome-extension://') === 0
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              return false;
+            }
+          },
+          true
+        );
+
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            var reason = String(
+              (event && event.reason && (event.reason.stack || event.reason.message || event.reason)) ||
+                ''
+            );
+            if (
+              reason.indexOf('Cannot set property fetch') !== -1 ||
+              reason.indexOf('chrome-extension://') !== -1
+            ) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chinese Beginner — From Zero to Chinese Confidence</title>
+    <meta name="description" content="Ứng dụng học tiếng Trung giản thể và Hanyu Pinyin cho người Việt mới bắt đầu: Lộ trình HSK 2.0, Pinyin Lab, Từ vựng, Ghép câu, Hội thoại và Ôn tập SRS." />
+    <meta property="og:title" content="Chinese Beginner — From Zero to Chinese Confidence" />
+    <meta property="og:description" content="Ứng dụng học tiếng Trung giản thể và Hanyu Pinyin cho người Việt mới bắt đầu: Lộ trình HSK 2.0, Pinyin Lab, Từ vựng, Ghép câu, Hội thoại và Ôn tập SRS." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

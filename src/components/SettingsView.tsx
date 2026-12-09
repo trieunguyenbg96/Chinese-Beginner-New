@@ -1,0 +1,983 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Download,
+  Upload,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  Volume2,
+  Square,
+  Sun,
+  Moon,
+  RotateCcw,
+  RefreshCw,
+  Stethoscope,
+  Smartphone,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  AudioSystemStatus,
+  audioService,
+  BrowserManagedTestOutcome,
+  detectBrowserAndOsInfo,
+} from '../services/audioService';
+import {
+  BACKUP_V1_STORAGE_KEY,
+  CURRENT_SCHEMA_VERSION,
+  getV1BackupRawJson,
+  rollbackToV1Backup,
+  validateUserProgressPayload,
+} from '../services/storageService';
+import {
+  AudioSourcePriority,
+  UserPreferences,
+  UserProgress,
+  VoiceInitStatus,
+} from '../types/curriculum';
+
+interface SettingsViewProps {
+  progress: UserProgress;
+  onUpdatePreferences: (nextPrefs: Partial<UserPreferences>) => void;
+  onImportProgress: (imported: UserProgress) => void;
+  onResetProgress: () => void;
+}
+
+const TEST_HANZI_PHRASE = '你好！我正在学习汉语。';
+
+function formatVoiceInitStatusVi(status: VoiceInitStatus): string {
+  switch (status) {
+    case 'initializing':
+      return 'Đang khởi tạo / chờ hệ điều hành nạp danh sách giọng...';
+    case 'voices_found':
+      return 'Đã nạp danh sách giọng đọc từ trình duyệt';
+    case 'empty_after_retries':
+      return 'Danh sách giọng trả về rỗng sau các lần thử (thường gặp trên một số ROM Android)';
+    case 'unsupported':
+      return 'Trình duyệt không hỗ trợ SpeechSynthesis API';
+  }
+}
+
+function formatAudioSourcePriorityVi(source: AudioSourcePriority): string {
+  switch (source) {
+    case 'recorded':
+      return 'Ưu tiên 1: Tệp âm thanh bản xứ đã thu âm';
+    case 'system_mandarin_voice':
+      return 'Ưu tiên 2: Giọng tiếng Phổ thông (Mandarin) của hệ thống';
+    case 'browser_managed':
+      return 'Ưu tiên 3: Trình duyệt tự chọn giọng (zh-CN · Người dùng đã xác nhận)';
+    case 'server_tts':
+      return 'Ưu tiên 4: Nguồn TTS máy chủ tùy chọn';
+    case 'sample_fallback':
+      return 'Âm tiết minh họa (Mandarin TTS)';
+    case 'unavailable':
+      return 'Chưa khả dụng (Chờ cài đặt giọng hoặc xác nhận thử nghiệm)';
+  }
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  progress,
+  onUpdatePreferences,
+  onImportProgress,
+  onResetProgress,
+}) => {
+  const [importJsonText, setImportJsonText] = useState('');
+  const [importStatus, setImportStatus] = useState<{
+    type: 'success' | 'error';
+    messageVi: string;
+  } | null>(null);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(() =>
+    audioService.getStatus()
+  );
+  const [audioFeedbackVi, setAudioFeedbackVi] = useState<string | null>(null);
+  const [diagTestOutcome, setDiagTestOutcome] =
+    useState<BrowserManagedTestOutcome | null>(null);
+  const [awaitingBrowserManagedConfirm, setAwaitingBrowserManagedConfirm] =
+    useState(false);
+  const [serverEndpointDraft, setServerEndpointDraft] = useState(
+    progress.preferences.serverTtsEndpoint || ''
+  );
+  const [serverEndpointSavedMsg, setServerEndpointSavedMsg] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    return audioService.subscribe((nextStatus) => {
+      setAudioStatus(nextStatus);
+    });
+  }, []);
+
+  const browserOs = detectBrowserAndOsInfo();
+  const availableVoices = audioStatus.availableMandarinVoices;
+  const hasV1Backup = Boolean(getV1BackupRawJson());
+
+  const handleRefreshVoices = () => {
+    const refreshed = audioService.refreshVoices();
+    setAudioFeedbackVi(
+      refreshed.length > 0
+        ? `Đã làm mới: phát hiện ${refreshed.length} giọng tiếng Phổ thông tương thích.`
+        : `Đã làm mới danh sách giọng (tổng ${audioService.getStatus().totalVoicesCount} giọng từ trình duyệt, 0 giọng tiếng Phổ thông hiển thị công khai).`
+    );
+  };
+
+  const handleRunDiagnosticsTest = () => {
+    setDiagTestOutcome(null);
+    setAudioFeedbackVi(null);
+    setAwaitingBrowserManagedConfirm(false);
+
+    const needsBrowserManagedConfirmation = !audioStatus.mandarinVoiceAvailable;
+
+    audioService.testBrowserManagedMandarinPlayback(
+      TEST_HANZI_PHRASE,
+      progress.preferences.audioSpeed,
+      (outcome) => {
+        setDiagTestOutcome(outcome);
+        if (
+          needsBrowserManagedConfirmation &&
+          (outcome.status === 'started' || outcome.status === 'completed')
+        ) {
+          setAwaitingBrowserManagedConfirm(true);
+        }
+      }
+    );
+  };
+
+  const handleStopAudio = () => {
+    audioService.stop();
+    setAudioFeedbackVi('Đã dừng phát âm thanh hiện tại.');
+  };
+
+  const handleSaveServerEndpoint = () => {
+    const cleaned = serverEndpointDraft.trim() || null;
+    audioService.setServerTtsEndpoint(cleaned);
+    onUpdatePreferences({ serverTtsEndpoint: cleaned });
+    setServerEndpointSavedMsg(
+      cleaned
+        ? 'Đã lưu địa chỉ nguồn TTS máy chủ tùy chọn.'
+        : 'Đã xóa cấu hình nguồn TTS máy chủ.'
+    );
+  };
+
+  const handleExportJson = () => {
+    const jsonString = JSON.stringify(progress, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `chinese-beginner-progress-v${progress.version}-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRollbackV1 = () => {
+    const restoredProgress = rollbackToV1Backup();
+    if (restoredProgress) {
+      onImportProgress(restoredProgress);
+      setImportStatus({
+        type: 'success',
+        messageVi: `Đã khôi phục thành công bản sao lưu tự động từ phiên bản v1 (${restoredProgress.totalXp} XP, ${restoredProgress.completedLessonIds.length} bài học).`,
+      });
+    } else {
+      setImportStatus({
+        type: 'error',
+        messageVi: 'Không tìm thấy bản sao lưu v1 hợp lệ trong trình duyệt.',
+      });
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result;
+      if (typeof content === 'string') {
+        setImportJsonText(content);
+        validateAndApplyImport(content);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const validateAndApplyImport = (rawText: string) => {
+    setImportStatus(null);
+    if (!rawText.trim()) {
+      setImportStatus({
+        type: 'error',
+        messageVi: 'Vui lòng dán nội dung JSON hoặc chọn tệp sao lưu (.json).',
+      });
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(rawText);
+      const validation = validateUserProgressPayload(parsed);
+      if (!validation.valid || !validation.progress) {
+        setImportStatus({
+          type: 'error',
+          messageVi:
+            validation.errorVi || 'Cấu trúc tệp JSON không đúng chuẩn.',
+        });
+        return;
+      }
+
+      onImportProgress(validation.progress);
+      setImportStatus({
+        type: 'success',
+        messageVi: `Đã khôi phục tiến độ thành công (Schema v${validation.progress.version}, ${validation.progress.totalXp} XP, ${validation.progress.completedLessonIds.length} bài học đã hoàn thành).`,
+      });
+    } catch {
+      setImportStatus({
+        type: 'error',
+        messageVi: 'Lỗi cú pháp JSON: Nội dung không phải là chuỗi JSON hợp lệ.',
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-8 max-w-4xl">
+      {/* Header */}
+      <div className="space-y-1">
+        <h1 className="text-[28px] sm:text-[32px] font-bold text-stone-900 dark:text-slate-100 leading-tight">
+          Cài đặt &amp; Thông tin lộ trình
+        </h1>
+        <p className="text-[15px] sm:text-base text-stone-600 dark:text-slate-300">
+          Cài đặt phát âm Pinyin tương tác toàn cục, kiểm tra tương thích giọng đọc trên Android/Desktop, mục tiêu XP mỗi ngày, giao diện Sáng/Tối và sao lưu tiến độ học tập.
+        </p>
+      </div>
+
+      {/* Section 1: Cài đặt phát âm (Pronunciation Settings) */}
+      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs">
+        <div className="space-y-1">
+          <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
+            1. Cài đặt phát âm (Global Interactive Pinyin Audio v1.1)
+          </h2>
+          <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+            Mọi âm tiết, thanh mẫu, vận mẫu, từ ghép và câu ví dụ có hiển thị Pinyin trong ứng dụng đều có thể bấm trực tiếp để nghe phát âm.
+          </p>
+        </div>
+
+        {/* Notice if audio is not yet ready */}
+        {!audioStatus.canPlayMandarin && (
+          <div className="p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/50 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-1">
+              <div className="font-bold">
+                Trình duyệt chưa hiển thị giọng tiếng Phổ thông (zh-CN / cmn-CN)
+              </div>
+              <p>
+                Trên một số máy tính bảng/điện thoại Android, danh sách giọng của trình duyệt có thể bị ẩn hoặc nạp chậm. Bạn có thể bấm nút <strong>Nghe thử phát âm tiếng Trung</strong> ở mục <strong>2. Kiểm tra hệ thống phát âm</strong> ngay bên dưới để thử chế độ trình duyệt tự chọn giọng hoặc xem hướng dẫn cài Google Speech Recognition &amp; Synthesis.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Mandarin Voice Selector */}
+          <div className="space-y-2">
+            <label
+              htmlFor="mandarin-voice-select"
+              className="block text-xs font-semibold text-stone-700 dark:text-slate-300"
+            >
+              Giọng đọc tiếng Trung (Ưu tiên tiếng Phổ thông Đại lục)
+            </label>
+            <select
+              id="mandarin-voice-select"
+              value={progress.preferences.preferredVoiceURI || ''}
+              onChange={(e) => {
+                const uri = e.target.value ? e.target.value : null;
+                audioService.setPreferredVoice(uri);
+                onUpdatePreferences({ preferredVoiceURI: uri });
+              }}
+              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-800 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+            >
+              <option value="">
+                Tự động chọn giọng tiếng Phổ thông tốt nhất (Ưu tiên zh-CN / cmn-CN)
+              </option>
+              {availableVoices.map((v) => (
+                <option key={v.voiceURI} value={v.voiceURI}>
+                  {v.name} ({v.lang}) ·{' '}
+                  {v.isMainland ? 'Đại lục' : 'Thay thế'}
+                </option>
+              ))}
+            </select>
+            <div className="text-xs text-stone-500 dark:text-slate-400 flex items-center gap-1.5 pt-0.5">
+              <Volume2 className="w-3.5 h-3.5 shrink-0 text-[#059669]" />
+              <span>
+                {audioStatus.mandarinVoiceAvailable
+                  ? `Đang dùng: ${audioStatus.voiceName} (${audioStatus.voiceLang}) · ${audioStatus.voiceQualityLabelVi}`
+                  : audioStatus.browserManagedConfirmed
+                  ? 'Đang dùng chế độ trình duyệt tự quản lý (lang=zh-CN · Đã xác nhận)'
+                  : 'Chưa có giọng hệ thống được chọn'}
+              </span>
+            </div>
+          </div>
+
+          {/* Default Playback Speed */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Tốc độ phát âm mặc định
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'normal', label: 'Bình thường (1.0x)' },
+                  { id: 'slow', label: 'Chậm rõ âm (~0.75x)' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    audioService.setPlaybackRate(opt.id);
+                    onUpdatePreferences({ audioSpeed: opt.id });
+                  }}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                    progress.preferences.audioSpeed === opt.id
+                      ? 'bg-[#059669] text-white border-[#059669]'
+                      : 'bg-stone-50 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-stone-500 dark:text-slate-400 leading-relaxed">
+              Lưu ý sư phạm: Giảm tốc độ giọng đọc tổng hợp (TTS ~0.75x) giúp người mới nghe rõ từng âm tiết, nhưng không thay thế hoàn toàn ngữ điệu tự nhiên của người bản xứ.
+            </p>
+          </div>
+
+          {/* Pronunciation UI & Autoplay Toggles */}
+          <div className="space-y-3 md:col-span-2 pt-3 border-t border-stone-100 dark:border-slate-800">
+            <div className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Tùy chọn tương tác Pinyin &amp; Tự động phát:
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 dark:border-slate-800 bg-[#F8F7F2]/60 dark:bg-slate-900/50 text-xs text-stone-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={progress.preferences.showPronunciationIcons !== false}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      showPronunciationIcons: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 rounded border-stone-300 text-[#059669] focus:ring-[#059669]"
+                />
+                <div>
+                  <span className="font-semibold block text-stone-900 dark:text-slate-100">
+                    Hiển thị biểu tượng loa bên cạnh Pinyin tương tác
+                  </span>
+                  <span className="text-[11px] text-stone-500 dark:text-slate-400">
+                    Khi tắt, bạn vẫn có thể bấm trực tiếp vào bất kỳ chữ Pinyin nào để nghe phát âm.
+                  </span>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 dark:border-slate-800 bg-[#F8F7F2]/60 dark:bg-slate-900/50 text-xs text-stone-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(progress.preferences.autoplayNewVocab)}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      autoplayNewVocab: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 rounded border-stone-300 text-[#059669] focus:ring-[#059669]"
+                />
+                <div>
+                  <span className="font-semibold block text-stone-900 dark:text-slate-100">
+                    Tự động phát âm khi mở thẻ từ vựng mới (Flashcards)
+                  </span>
+                  <span className="text-[11px] text-stone-500 dark:text-slate-400">
+                    Mặc định tắt để tránh phát âm thanh bất ngờ khi chuyển thẻ.
+                  </span>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Kiểm tra hệ thống phát âm (Audio Diagnostics Panel) */}
+      <section
+        id="audio-diagnostics-panel"
+        className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs scroll-mt-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
+              <Stethoscope className="w-5 h-5 text-[#059669]" aria-hidden="true" />
+              <span>2. Kiểm tra hệ thống phát âm</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+              Chẩn đoán khả năng phát âm tiếng Trung trên trình duyệt và thiết bị hiện tại (hỗ trợ khắc phục trên máy tính bảng / điện thoại Android).
+            </p>
+          </div>
+        </div>
+
+        {/* Diagnostics Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Trình duyệt &amp; Hệ điều hành
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100">
+              {browserOs.browserVi} · {browserOs.osVi}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Trạng thái SpeechSynthesis API
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100">
+              {audioStatus.supported
+                ? 'Khả dụng (window.speechSynthesis)'
+                : 'Không được trình duyệt hỗ trợ'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Trạng thái khởi tạo giọng đọc
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100">
+              {formatVoiceInitStatusVi(audioStatus.voiceInitStatus)}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Số lượng giọng hệ thống phát hiện được
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100 tabular-nums">
+              Tổng {audioStatus.totalVoicesCount} giọng ·{' '}
+              {availableVoices.length} giọng tiếng Phổ thông tương thích
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Tên giọng &amp; Mã ngôn ngữ đang chọn
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100">
+              {audioStatus.voiceName
+                ? `${audioStatus.voiceName} (${audioStatus.voiceLang})`
+                : audioStatus.browserManagedConfirmed
+                ? 'Trình duyệt tự quản lý (lang=zh-CN)'
+                : 'Chưa có giọng được gán'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Nguồn phát âm đang kích hoạt
+            </div>
+            <div className="font-semibold text-[#059669] dark:text-emerald-400">
+              {formatAudioSourcePriorityVi(audioStatus.selectedAudioSource)}
+            </div>
+          </div>
+
+          <div className="sm:col-span-2 p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium">
+              Lỗi phát âm gần nhất
+            </div>
+            <div className="font-medium text-stone-800 dark:text-slate-200">
+              {audioStatus.lastErrorVi || 'Không có lỗi nào được ghi nhận.'}
+            </div>
+          </div>
+        </div>
+
+        {/* Detected Mandarin Voices List */}
+        {availableVoices.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Danh sách giọng tiếng Phổ thông tương thích phát hiện được ({availableVoices.length}):
+            </div>
+            <div className="max-h-40 overflow-y-auto rounded-xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 text-xs">
+              {availableVoices.map((v) => (
+                <div
+                  key={v.voiceURI}
+                  className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 bg-stone-50/50 dark:bg-slate-900/40"
+                >
+                  <div>
+                    <span className="font-semibold text-stone-900 dark:text-slate-100">
+                      {v.name}
+                    </span>
+                    <span className="ml-2 font-mono text-[11px] text-stone-500 dark:text-slate-400">
+                      [{v.lang}]
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                      v.isMainland
+                        ? 'bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-blue-100/80 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300'
+                    }`}
+                  >
+                    {v.labelVi}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Action Controls: Refresh, Test Pronunciation, Stop */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleRefreshVoices}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-stone-800 dark:text-slate-100 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            <span>Làm mới danh sách giọng</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRunDiagnosticsTest}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
+          >
+            <Volume2 className="w-4 h-4" aria-hidden="true" />
+            <span>Nghe thử phát âm tiếng Trung ({TEST_HANZI_PHRASE})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleStopAudio}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+            <span>Dừng âm thanh</span>
+          </button>
+        </div>
+
+        {/* Feedback / Test Outcome */}
+        {(audioFeedbackVi || diagTestOutcome || audioStatus.activeNoticeVi) && (
+          <div className="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-900/70 border border-stone-200 dark:border-slate-800 text-xs sm:text-sm text-stone-700 dark:text-slate-300">
+            {diagTestOutcome?.messageVi ||
+              audioFeedbackVi ||
+              audioStatus.activeNoticeVi}
+          </div>
+        )}
+
+        {/* User Confirmation Gate for Browser-Managed Mandarin Playback */}
+        {(awaitingBrowserManagedConfirm ||
+          (!audioStatus.mandarinVoiceAvailable &&
+            audioStatus.browserManagedConfirmed)) && (
+          <div className="p-4 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 space-y-3 text-xs sm:text-sm">
+            {audioStatus.browserManagedConfirmed && !awaitingBrowserManagedConfirm ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 font-semibold">
+                  <ShieldCheck className="w-4 h-4 text-[#059669] shrink-0" />
+                  <span>
+                    Đã bật chế độ trình duyệt tự quản lý phát âm tiếng Trung (lang=zh-CN).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioService.setBrowserManagedConfirmed(false);
+                    onUpdatePreferences({ browserManagedTtsConfirmed: false });
+                    setAudioFeedbackVi(
+                      'Đã tắt chế độ trình duyệt tự quản lý.'
+                    );
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg"
+                >
+                  Tắt chế độ này
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="font-bold text-emerald-950 dark:text-emerald-100">
+                  Xác nhận chất lượng phát âm thử nghiệm ({TEST_HANZI_PHRASE})
+                </div>
+                <p className="text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                  Vì trình duyệt không liệt kê sẵn tên giọng trong <code>getVoices()</code>, ứng dụng chỉ bật chế độ phát dự phòng này khi <strong>chính bạn xác nhận</strong> đã nghe đúng tiếng Trung Phổ thông (<em>&ldquo;Nǐ hǎo! Wǒ zhèngzài xuéxí Hànyǔ.&rdquo;</em>), không bị đọc nhầm sang tiếng Anh hoặc im lặng.
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioService.setBrowserManagedConfirmed(true);
+                      onUpdatePreferences({ browserManagedTtsConfirmed: true });
+                      setAwaitingBrowserManagedConfirm(false);
+                      setAudioFeedbackVi(
+                        'Đã xác nhận! Toàn bộ nút phát âm Pinyin và Từ vựng đã được kích hoạt qua chế độ trình duyệt tự chọn giọng.'
+                      );
+                    }}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
+                  >
+                    Đúng, phát âm tiếng Trung chuẩn — Kích hoạt ngay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioService.setBrowserManagedConfirmed(false);
+                      onUpdatePreferences({ browserManagedTtsConfirmed: false });
+                      setAwaitingBrowserManagedConfirm(false);
+                      setAudioFeedbackVi(
+                        'Chế độ dự phòng chưa được bật. Vui lòng xem hướng dẫn cài đặt Google Speech Recognition & Synthesis bên dưới.'
+                      );
+                    }}
+                    className="px-4 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-xl"
+                  >
+                    Không nghe thấy / Sai giọng
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Android Troubleshooting Instructions */}
+        <div className="p-4 rounded-xl border border-stone-200 dark:border-slate-800 bg-[#F8F7F2]/80 dark:bg-slate-900/50 space-y-2.5 text-xs sm:text-sm">
+          <div className="font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+            <span>
+              Hướng dẫn cài đặt &amp; bật giọng tiếng Trung trên Android (bao gồm máy tính bảng ZUX OS / ROM nội địa &amp; Chrome for Android)
+            </span>
+          </div>
+          <ol className="list-decimal pl-5 space-y-1.5 text-stone-700 dark:text-slate-300 leading-relaxed">
+            <li>
+              Mở Google Play Store (hoặc kho ứng dụng tin cậy), cài đặt hoặc cập nhật ứng dụng <strong>Google Speech Recognition &amp; Synthesis</strong> (Dịch vụ Nhận dạng &amp; Tổng hợp giọng nói của Google).
+            </li>
+            <li>
+              Vào <strong>Cài đặt Android (Settings)</strong> → <strong>Ngôn ngữ &amp; nhập liệu / Trợ năng</strong> → <strong>Đầu ra chuyển văn bản thành giọng nói (Text-to-speech output)</strong>.
+            </li>
+            <li>
+              Chọn <strong>Công cụ ưu tiên (Preferred engine)</strong> là <strong>Speech Recognition and Synthesis from Google</strong> (hoặc bộ TTS tiếng Trung mặc định của máy).
+            </li>
+            <li>
+              Nhấn biểu tượng bánh răng bên cạnh công cụ TTS → <strong>Cài đặt dữ liệu giọng nói (Install voice data)</strong> → tìm <strong>Chinese (China) / 中文（中国大陆）</strong> và tải về.
+            </li>
+            <li>
+              Đóng hoàn toàn Chrome rồi mở lại trang này, nhấn <strong>Làm mới danh sách giọng</strong> hoặc nhấn <strong>Nghe thử phát âm tiếng Trung</strong> ở trên để xác nhận.
+            </li>
+          </ol>
+        </div>
+
+        {/* Optional Priority 4: Configurable Server-Side Mandarin TTS Provider */}
+        <div className="pt-2 border-t border-stone-100 dark:border-slate-800 space-y-2">
+          <label
+            htmlFor="server-tts-endpoint"
+            className="block text-xs font-semibold text-stone-700 dark:text-slate-300"
+          >
+            Nguồn TTS máy chủ tùy chọn (Không bắt buộc — dành cho người tự triển khai backend)
+          </label>
+          <p className="text-[11px] text-stone-500 dark:text-slate-400">
+            Ứng dụng không yêu cầu API trả phí và không lưu khóa API trên trình duyệt. Nếu bạn tự vận hành một API đọc chữ Hán trả về âm thanh (ví dụ <code>/api/tts</code>), có thể điền địa chỉ tại đây làm lớp dự phòng thứ 4.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="server-tts-endpoint"
+              type="url"
+              value={serverEndpointDraft}
+              onChange={(e) => setServerEndpointDraft(e.target.value)}
+              placeholder="https://example.com/api/mandarin-tts (để trống nếu không dùng)"
+              className="flex-1 min-w-[220px] px-3.5 py-2 text-xs rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-800 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+            />
+            <button
+              type="button"
+              onClick={handleSaveServerEndpoint}
+              className="px-3.5 py-2 text-xs font-semibold text-stone-800 dark:text-slate-100 bg-stone-200/80 hover:bg-stone-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              Lưu nguồn TTS
+            </button>
+          </div>
+          {serverEndpointSavedMsg && (
+            <div className="text-xs text-[#059669] dark:text-emerald-400">
+              {serverEndpointSavedMsg}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Section 3: Display & Study Goal Preferences */}
+      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs">
+        <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
+          3. Tùy chỉnh Giao diện &amp; Mục tiêu học tập
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Daily XP Goal */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Mục tiêu XP mỗi ngày
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {[30, 50, 100, 150].map((xpVal) => (
+                <button
+                  key={xpVal}
+                  type="button"
+                  onClick={() => onUpdatePreferences({ dailyGoalXp: xpVal })}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors tabular-nums ${
+                    progress.preferences.dailyGoalXp === xpVal
+                      ? 'bg-[#059669] text-white border-[#059669]'
+                      : 'bg-stone-50 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                  }`}
+                >
+                  {xpVal} XP / ngày
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Hanzi Font Size */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Kích thước hiển thị Chữ Hán (Hanzi)
+            </label>
+            <div className="flex items-center gap-2">
+              {(
+                [
+                  { id: 'large', label: 'Cỡ lớn (Khuyên dùng cho người mới)' },
+                  { id: 'normal', label: 'Cỡ tiêu chuẩn' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdatePreferences({ hanziSize: opt.id })}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                    progress.preferences.hanziSize === opt.id
+                      ? 'bg-[#059669] text-white border-[#059669]'
+                      : 'bg-stone-50 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Theme Mode */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Giao diện Sáng / Tối (Theme)
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onUpdatePreferences({ theme: 'light' })}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                  progress.preferences.theme === 'light'
+                    ? 'bg-[#059669] text-white border-[#059669]'
+                    : 'bg-stone-50 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>Sáng ấm (Warm Light)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdatePreferences({ theme: 'dark' })}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                  progress.preferences.theme === 'dark'
+                    ? 'bg-[#059669] text-white border-[#059669]'
+                    : 'bg-stone-50 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>Tối dịu mắt (Dark Slate)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Default Pinyin & Translation toggles */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+              Hiển thị mặc định trong Hội thoại &amp; Thẻ từ:
+            </div>
+            <div className="flex flex-col gap-2">
+              <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={progress.preferences.showPinyinDefault}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      showPinyinDefault: e.target.checked,
+                    })
+                  }
+                  className="rounded border-stone-300 text-[#059669] focus:ring-[#059669]"
+                />
+                <span>Luôn hiện Pinyin có dấu thanh điệu</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={progress.preferences.showTranslationDefault}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      showTranslationDefault: e.target.checked,
+                    })
+                  }
+                  className="rounded border-stone-300 text-[#059669] focus:ring-[#059669]"
+                />
+                <span>Luôn hiện bản dịch tiếng Việt trong Hội thoại</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Export / Import JSON Progress & Versioned Migration Rollback */}
+      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-5 shadow-2xs">
+        <div className="space-y-1">
+          <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
+            4. Sao lưu, Di trú phiên bản &amp; Khôi phục Tiến độ (JSON Export / Import)
+          </h2>
+          <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+            Toàn bộ dữ liệu tiến độ được lưu cục bộ trên trình duyệt (localStorage schema <strong className="font-mono-num">v{CURRENT_SCHEMA_VERSION}</strong>). Khi nâng cấp từ v1 lên v2, hệ thống tự động tạo bản sao lưu an toàn tại khóa <code className="font-mono-num">{BACKUP_V1_STORAGE_KEY}</code> và giữ nguyên tiến độ các bài cũ mà không cộng khống bài mới.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>Tải xuống tệp sao lưu (.json)</span>
+          </button>
+
+          <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl cursor-pointer transition-colors">
+            <Upload className="w-4 h-4" aria-hidden="true" />
+            <span>Chọn tệp JSON từ máy...</span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={handleFileUpload}
+              className="sr-only"
+            />
+          </label>
+
+          {hasV1Backup && (
+            <button
+              type="button"
+              onClick={handleRollbackV1}
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-200 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl transition-colors"
+            >
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              <span>Khôi phục bản sao lưu tự động v1</span>
+            </button>
+          )}
+        </div>
+
+        {/* Manual JSON Paste & Validation Box */}
+        <div className="space-y-2 pt-2">
+          <label
+            htmlFor="import-json-textarea"
+            className="block text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-300"
+          >
+            Hoặc dán trực tiếp chuỗi JSON sao lưu (hỗ trợ cả v1 và v2) vào ô dưới đây để kiểm tra và khôi phục:
+          </label>
+          <textarea
+            id="import-json-textarea"
+            rows={4}
+            value={importJsonText}
+            onChange={(e) => setImportJsonText(e.target.value)}
+            placeholder='{"version": 2, "completedLessonIds": [...], "totalXp": 50, ...}'
+            className="w-full p-3 text-xs font-mono-num rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+          />
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => validateAndApplyImport(importJsonText)}
+              className="px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-stone-800 dark:text-slate-100 bg-stone-200/80 hover:bg-stone-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              Kiểm tra &amp; Nhập dữ liệu JSON
+            </button>
+          </div>
+
+          {importStatus && (
+            <div
+              className={`p-3.5 rounded-xl text-xs sm:text-sm flex items-start gap-2 ${
+                importStatus.type === 'success'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
+                  : 'bg-red-50 dark:bg-red-950/60 text-red-900 dark:text-red-200 border border-red-200 dark:border-red-800'
+              }`}
+            >
+              {importStatus.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span>{importStatus.messageVi}</span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Curriculum Scope & Transparency */}
+      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-3 shadow-2xs">
+        <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
+          5. Giới thiệu &amp; Minh bạch lộ trình (v0.3 Checkpoint A + Audio v1.1)
+        </h2>
+        <p className="text-sm sm:text-[15px] text-stone-600 dark:text-slate-300 leading-relaxed">
+          Ứng dụng được xây dựng theo khung tham chiếu HSK 2.0 (6 cấp) với mục tiêu từ vựng tích lũy: HSK 1 (150 từ), HSK 2 (300 từ tích lũy) và HSK 3 (600 từ tích lũy). Đây là chương trình học độc lập dành cho người Việt mới bắt đầu, không phải sản phẩm thi hay cấp chứng chỉ chính thức.
+        </p>
+        <p className="text-sm sm:text-[15px] text-stone-600 dark:text-slate-300 leading-relaxed">
+          Tại mốc hiện tại, ứng dụng bao gồm <strong>Hệ thống phát âm Pinyin tương tác toàn cục v1.1</strong> (cải thiện tương thích đa nền tảng Android/iOS/Desktop) cùng trọn vẹn <strong>10 bài học nền tảng Hanyu Pinyin</strong> (bao phủ toàn bộ 21 phụ âm đầu, thanh mẫu rỗng &amp; y/w, vận mẫu đơn/kép/mũi/er, 4 thanh điệu + bán thanh 3 + thanh nhẹ, biến điệu 3+3 / 不 / 一 và 51 câu hỏi bài tập ngữ âm), 2 bài học HSK 1 khởi đầu (34 từ vựng cốt lõi), 10 bài luyện ghép câu và 3 hội thoại thực tế.
+        </p>
+      </section>
+
+      {/* Reset Progress with Explicit Confirmation */}
+      <section className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#131F2E] p-6 space-y-4 shadow-2xs">
+        <div className="space-y-1">
+          <h2 className="text-[20px] font-bold text-red-700 dark:text-[#F87171]">
+            6. Đặt lại toàn bộ tiến độ (Reset Progress)
+          </h2>
+          <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+            Xóa toàn bộ điểm XP, chuỗi ngày học (Streak), bài học đã hoàn thành và lịch ôn tập để bắt đầu lại từ đầu.
+          </p>
+        </div>
+
+        {!showResetConfirm ? (
+          <button
+            type="button"
+            onClick={() => setShowResetConfirm(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-red-800 dark:text-red-300 bg-red-50 hover:bg-red-100 dark:bg-red-950/50 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800 rounded-xl transition-colors"
+          >
+            <Trash2 className="w-4 h-4" aria-hidden="true" />
+            <span>Đặt lại toàn bộ dữ liệu học tập...</span>
+          </button>
+        ) : (
+          <div className="p-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-950/50 space-y-3">
+            <div className="text-xs sm:text-sm font-semibold text-red-950 dark:text-red-200">
+              Bạn có chắc chắn muốn xóa toàn bộ tiến độ hiện tại không? Hành động này không thể hoàn tác nếu bạn chưa tải tệp sao lưu JSON.
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onResetProgress();
+                  setShowResetConfirm(false);
+                }}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-700 hover:bg-red-800 rounded-xl transition-colors"
+              >
+                Xác nhận xóa & Đặt lại về 0
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="px-4 py-2 text-xs sm:text-sm font-medium text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl"
+              >
+                Hủy bỏ
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

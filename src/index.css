@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-hanzi: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Heiti SC', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+
+    /* Chinese Beginner UI/UX v0.2 Design Tokens */
+    --cb-primary: #059669;
+    --cb-vocab: #60A5FA;
+    --cb-sentence: #FBBF24;
+    --cb-conversation: #C4B5FD;
+    --cb-bg-light: #F8F7F2;
+    --cb-bg-dark: #090F1C;
+    --cb-card-dark: #131F2E;
+    --cb-error: #F87171;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--cb-bg-light);
+    color: #1c1917;
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    background-color: var(--cb-bg-dark);
+    color: #f1f5f9;
+  }
+}
+
+.font-hanzi {
+  font-family: var(--font-hanzi);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
