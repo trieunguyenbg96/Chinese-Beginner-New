@@ -362,6 +362,7 @@ export class MandarinAudioService {
   private sequenceTimerId: ReturnType<typeof setTimeout> | null = null;
   private activeWatchdogTimerId: ReturnType<typeof setTimeout> | null = null;
   private playbackToken = 0;
+  private activeSequenceId = 0;
   private disposed = false;
 
   constructor(env?: AudioServiceEnv) {
@@ -673,6 +674,7 @@ export class MandarinAudioService {
   }
 
   public stop(): void {
+    this.activeSequenceId += 1;
     this.clearActiveStream();
     this.isSpeaking = false;
     this.playbackState = 'stopped';
@@ -880,8 +882,12 @@ export class MandarinAudioService {
   public playTarget(
     target: PronunciationTarget,
     speed: 'normal' | 'slow' = this.defaultSpeed,
-    onEnd?: () => void
+    onEnd?: () => void,
+    fromSequence = false
   ): boolean {
+    if (!fromSequence) {
+      this.activeSequenceId += 1;
+    }
     if (target.unavailableReasonVi && !target.audioAsset && !target.hanzi) {
       this.clearActiveStream();
       this.isSpeaking = false;
@@ -1371,12 +1377,13 @@ export class MandarinAudioService {
       return;
     }
 
+    this.activeSequenceId += 1;
+    const sequenceId = this.activeSequenceId;
     this.clearActiveStream();
-    const sequenceToken = this.playbackToken;
     let currentIndex = 0;
 
     const playNext = () => {
-      if (this.playbackToken !== sequenceToken && currentIndex > 0) {
+      if (this.activeSequenceId !== sequenceId) {
         if (onItemChange) onItemChange(null);
         return;
       }
@@ -1389,13 +1396,18 @@ export class MandarinAudioService {
       currentIndex += 1;
       if (onItemChange) onItemChange(idx);
 
-      const started = this.playTarget(target, speed, () => {
-        const afterItemToken = this.playbackToken;
-        this.sequenceTimerId = setTimeout(() => {
-          if (this.playbackToken !== afterItemToken) return;
-          playNext();
-        }, pauseMs);
-      });
+      const started = this.playTarget(
+        target,
+        speed,
+        () => {
+          if (this.activeSequenceId !== sequenceId) return;
+          this.sequenceTimerId = setTimeout(() => {
+            if (this.activeSequenceId !== sequenceId) return;
+            playNext();
+          }, pauseMs);
+        },
+        true
+      );
 
       if (!started) {
         if (onItemChange) onItemChange(null);

@@ -36,6 +36,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   preferredVoiceURI: null,
   showPronunciationIcons: true,
   autoplayNewVocab: false,
+  browserManagedTtsConfirmed: false,
+  serverTtsEndpoint: null,
 };
 
 export function createDefaultUserProgress(): UserProgress {
@@ -205,6 +207,13 @@ export function validateUserProgressPayload(
   const mappedLastActive =
     LEGACY_LESSON_ID_MAP[rawLastActive] || rawLastActive;
 
+  const rawAssessmentRecords =
+    obj.assessmentRecords &&
+    typeof obj.assessmentRecords === 'object' &&
+    !Array.isArray(obj.assessmentRecords)
+      ? (obj.assessmentRecords as UserProgress['assessmentRecords'])
+      : undefined;
+
   const progress: UserProgress = {
     version: CURRENT_SCHEMA_VERSION,
     completedLessonIds: mappedCompletedLessonIds,
@@ -221,6 +230,7 @@ export function validateUserProgressPayload(
       obj.version < CURRENT_SCHEMA_VERSION
         ? (obj.version as number)
         : (obj.migratedFromVersion as number | undefined),
+    ...(rawAssessmentRecords ? { assessmentRecords: rawAssessmentRecords } : {}),
   };
 
   return { valid: true, progress };

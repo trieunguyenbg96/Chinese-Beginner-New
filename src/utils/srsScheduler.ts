@@ -173,6 +173,66 @@ export function countLearnedAndMasteredVocab(
   return { learnedCount, masteredCount };
 }
 
+export type DetailedVocabStatus = 'unseen' | 'learning' | 'scheduled' | 'mastered';
+
+/**
+ * 4-state learner-facing status:
+ * - 'unseen': not yet added to SRS
+ * - 'mastered': repetitions >= 3 && intervalDays >= 7 && lastRating !== 'again'
+ * - 'scheduled': in SRS with future due date (dueDateIso > todayIso)
+ * - 'learning': in SRS and currently due today (or repetitions === 0 / rated 'again')
+ */
+export function getVocabDetailedStatus(
+  state: ReviewState | undefined,
+  todayIso: string = getLocalCalendarDate()
+): DetailedVocabStatus {
+  if (!state) return 'unseen';
+  if (getVocabMasteryStatus(state) === 'mastered') return 'mastered';
+  if (state.dueDateIso > todayIso && state.repetitions >= 1) return 'scheduled';
+  return 'learning';
+}
+
+/**
+ * Counts official HSK 1 progress separately from supplementary vocabulary so
+ * official HSK 1 completion is always calculated strictly out of 150 official entries.
+ */
+export function countVocabProgressBySet(
+  reviewStates: Record<string, ReviewState>,
+  officialVocabIdSet: Set<string>
+): {
+  officialLearnedCount: number;
+  officialMasteredCount: number;
+  supplementaryLearnedCount: number;
+  supplementaryMasteredCount: number;
+} {
+  let officialLearnedCount = 0;
+  let officialMasteredCount = 0;
+  let supplementaryLearnedCount = 0;
+  let supplementaryMasteredCount = 0;
+
+  for (const state of Object.values(reviewStates)) {
+    if (state.itemType !== 'vocab') continue;
+    const status = getVocabMasteryStatus(state);
+    const isLearned = status === 'learned' || status === 'mastered';
+    const isMastered = status === 'mastered';
+
+    if (officialVocabIdSet.has(state.itemId)) {
+      if (isLearned) officialLearnedCount += 1;
+      if (isMastered) officialMasteredCount += 1;
+    } else {
+      if (isLearned) supplementaryLearnedCount += 1;
+      if (isMastered) supplementaryMasteredCount += 1;
+    }
+  }
+
+  return {
+    officialLearnedCount,
+    officialMasteredCount,
+    supplementaryLearnedCount,
+    supplementaryMasteredCount,
+  };
+}
+
 /**
  * Calculates current streak in days from xpByDate and today's local date.
  * Derived strictly from real completed activities and local calendar dates.

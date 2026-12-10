@@ -1,14 +1,52 @@
 import { VocabularyItem } from '../types/curriculum';
+import { stripPinyinTones } from '../utils/pinyinUtils';
+import { HSK1_VOCAB_EXPANSION } from './hsk1VocabExpansion';
 
-export const HSK1_VOCABULARY: VocabularyItem[] = [
+/**
+ * Official Legacy HSK 2.0 (Hanban / Confucius Institute 2012 Revision) Level 1 Vocabulary Reference List.
+ * Exactly 150 unique Simplified Chinese entries in alphabetical Pinyin order (爱 -> 坐).
+ */
+export const OFFICIAL_HSK1_HANZI_LIST: readonly string[] = [
+  '爱', '八', '爸爸', '杯子', '北京', '本', '不客气', '不', '菜', '茶',
+  '吃', '出租车', '打电话', '大', '的', '点', '电脑', '电视', '电影', '东西',
+  '都', '读', '对不起', '多', '多少', '儿子', '二', '饭店', '飞机', '分钟',
+  '高兴', '个', '工作', '狗', '汉语', '好', '号', '喝', '和', '很',
+  '后面', '回', '会', '几', '家', '叫', '今天', '九', '开', '看',
+  '看见', '块', '来', '老师', '了', '冷', '里', '六', '妈妈', '吗',
+  '买', '猫', '没关系', '没有', '米饭', '名字', '明天', '哪', '哪儿', '那',
+  '呢', '能', '你', '年', '女儿', '朋友', '漂亮', '苹果', '七', '前面',
+  '钱', '请', '去', '热', '人', '认识', '三', '商店', '上', '上午',
+  '少', '谁', '什么', '十', '时候', '是', '书', '水', '水果', '睡觉',
+  '说', '四', '岁', '他', '她', '太', '天气', '听', '同学', '喂',
+  '我', '我们', '五', '喜欢', '下', '下午', '下雨', '先生', '现在', '想',
+  '小', '小姐', '些', '写', '谢谢', '星期', '学生', '学习', '学校', '一',
+  '一点儿', '医生', '医院', '衣服', '椅子', '有', '月', '再见', '在', '怎么',
+  '怎么样', '这', '中国', '中午', '住', '桌子', '字', '昨天', '做', '坐',
+] as const;
+
+/**
+ * Original 34 starter entries preserved with their exact stable IDs (`voc-hsk1-01`..`voc-hsk1-34`)
+ * to maintain 100% compatibility with existing user LocalStorage progress, SRS states, and favorites.
+ *
+ * Audit classification against Hanban 2012 HSK 2.0 Level 1 (150 words):
+ * - 31 entries are official HSK 1 entries (`isOfficialHsk1: true`).
+ * - 3 entries are useful supplementary expressions outside the official 150-word list (`isOfficialHsk1: false`):
+ *   - `voc-hsk1-01` 你好 (compound greeting of official 你 + 好)
+ *   - `voc-hsk1-26` 电话 (standalone noun; official HSK 1 lists 打电话)
+ *   - `voc-hsk1-30` 每天 (HSK 2 time expression used in starter examples/exercises)
+ */
+const STARTER_HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-01',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: false,
     topic: 'Chào hỏi & Giao tiếp',
     hanzi: '你好',
     pinyin: 'nǐ hǎo',
+    spokenPinyin: 'ní hǎo',
     meaningVi: 'Xin chào',
-    partOfSpeech: 'Cụm từ chào hỏi',
+    partOfSpeech: 'Cụm từ chào hỏi (Bổ trợ)',
     examples: [
       {
         hanzi: '你好！很高兴认识你。',
@@ -24,10 +62,13 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
       explanationVi: 'Ghép trực tiếp "bạn" + "tốt/khỏe" thành lời chào phổ biến nhất trong ngày. Lưu ý biến điệu phát âm là "ní hǎo".',
       isLiteral: true,
     },
+    usageNoteVi: 'Cụm từ giao tiếp bổ trợ thiết yếu ghép từ 2 từ chính thức HSK 1 là 你 và 好 (không tính riêng vào chỉ số 150 từ chính thức).',
   },
   {
     id: 'voc-hsk1-02',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Chào hỏi & Giao tiếp',
     hanzi: '谢谢',
     pinyin: 'xièxie',
@@ -35,18 +76,21 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Động từ / Thán từ',
     examples: [
       {
-        hanzi: '谢谢你的帮助。',
-        pinyin: 'Xièxie nǐ de bāngzhù.',
-        meaningVi: 'Cảm ơn sự giúp đỡ của bạn.',
+        hanzi: '谢谢你！',
+        pinyin: 'Xièxie nǐ!',
+        meaningVi: 'Cảm ơn bạn!',
       },
     ],
   },
   {
     id: 'voc-hsk1-03',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Chào hỏi & Giao tiếp',
     hanzi: '不客气',
-    pinyin: 'bú kèqi',
+    pinyin: 'bù kèqi',
+    spokenPinyin: 'bú kèqi',
     meaningVi: 'Đừng khách sáo, không có gì',
     partOfSpeech: 'Cụm từ cố định',
     examples: [
@@ -58,17 +102,19 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     ],
     wordFormation: {
       components: [
-        { morpheme: '不', pinyin: 'bù (→ bú)', meaningVi: 'không, đừng' },
+        { morpheme: '不', pinyin: 'bù', meaningVi: 'không, đừng' },
         { morpheme: '客', pinyin: 'kè', meaningVi: 'khách' },
         { morpheme: '气', pinyin: 'qì', meaningVi: 'khí, thái độ' },
       ],
-      explanationVi: '客气 (khách khí/khách sáo). Khi đứng trước 客 (kè - Thanh 4), chữ 不 (bù) biến điệu thành Thanh 2 (bú kèqi).',
+      explanationVi: '客气 (khách khí/khách sáo). Pinyin từ điển là bù kèqi; khi đứng trước 客 (kè - Thanh 4), chữ 不 biến điệu đọc thành Thanh 2: bú kèqi.',
       isLiteral: false,
     },
   },
   {
     id: 'voc-hsk1-04',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Chào hỏi & Giao tiếp',
     hanzi: '对不起',
     pinyin: 'duìbuqǐ',
@@ -85,6 +131,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-05',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Chào hỏi & Giao tiếp',
     hanzi: '没关系',
     pinyin: 'méi guānxi',
@@ -101,6 +149,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-06',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Chào hỏi & Giao tiếp',
     hanzi: '再见',
     pinyin: 'zàijiàn',
@@ -125,6 +175,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-07',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-2',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '我',
     pinyin: 'wǒ',
@@ -141,6 +193,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-08',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-2',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '你',
     pinyin: 'nǐ',
@@ -157,6 +211,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-09',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-2',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '他',
     pinyin: 'tā',
@@ -173,6 +229,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-10',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-2',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '她',
     pinyin: 'tā',
@@ -189,6 +247,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-11',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-2',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '我们',
     pinyin: 'wǒmen',
@@ -196,9 +256,9 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Đại từ nhân xưng',
     examples: [
       {
-        hanzi: '我们一起学习汉语。',
-        pinyin: 'Wǒmen yìqǐ xuéxí Hànyǔ.',
-        meaningVi: 'Chúng tôi cùng nhau học tiếng Trung.',
+        hanzi: '我们学习汉语。',
+        pinyin: 'Wǒmen xuéxí Hànyǔ.',
+        meaningVi: 'Chúng tôi học tiếng Trung.',
       },
     ],
     wordFormation: {
@@ -213,6 +273,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-12',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-6',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '学生',
     pinyin: 'xuésheng',
@@ -220,9 +282,9 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Danh từ',
     examples: [
       {
-        hanzi: '我是大学生。',
-        pinyin: 'Wǒ shì dàxuéshēng.',
-        meaningVi: 'Tôi là sinh viên đại học.',
+        hanzi: '我是中国学生。',
+        pinyin: 'Wǒ shì Zhōngguó xuésheng.',
+        meaningVi: 'Tôi là học sinh Trung Quốc.',
       },
     ],
     wordFormation: {
@@ -230,13 +292,15 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
         { morpheme: '学', pinyin: 'xué', meaningVi: 'học' },
         { morpheme: '生', pinyin: 'shēng', meaningVi: 'người, trò (hậu tố chỉ người theo nghề/việc)' },
       ],
-      explanationVi: '学 (học) + 生 (sinh) → 学生 (học sinh, sinh viên). Khi đứng riêng lẻ trong từ hai âm tiết, 生 thường đọc thanh nhẹ (xuésheng).',
+      explanationVi: '学 (học) + 生 (sinh) → 学生 (học sinh, sinh viên). Khi đứng trong từ hai âm tiết, 生 thường đọc thanh nhẹ (xuésheng).',
       isLiteral: true,
     },
   },
   {
     id: 'voc-hsk1-13',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-6',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '老师',
     pinyin: 'lǎoshī',
@@ -261,6 +325,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-14',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-3',
+    isOfficialHsk1: true,
     topic: 'Đại từ & Con người',
     hanzi: '朋友',
     pinyin: 'péngyou',
@@ -285,6 +351,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-15',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-3',
+    isOfficialHsk1: true,
     topic: 'Gia đình & Đời sống',
     hanzi: '家',
     pinyin: 'jiā',
@@ -292,8 +360,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Danh từ',
     examples: [
       {
-        hanzi: '我家有四口人。',
-        pinyin: 'Wǒ jiā yǒu sì kǒu rén.',
+        hanzi: '我家有四个人。',
+        pinyin: 'Wǒ jiā yǒu sì gè rén.',
         meaningVi: 'Nhà tôi có bốn người.',
       },
     ],
@@ -301,16 +369,18 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-16',
     level: 'hsk-1',
-    topic: 'Học tập & Ngôn ngữ',
+    lessonId: 'lesson-hsk1-2',
+    isOfficialHsk1: true,
+    topic: 'Địa điểm & Quốc gia',
     hanzi: '中国',
     pinyin: 'Zhōngguó',
     meaningVi: 'Trung Quốc',
     partOfSpeech: 'Danh từ riêng',
     examples: [
       {
-        hanzi: '我想去中国旅游。',
-        pinyin: 'Wǒ xiǎng qù Zhōngguó lǚyóu.',
-        meaningVi: 'Tôi muốn đi Trung Quốc du lịch.',
+        hanzi: '我想去中国学习汉语。',
+        pinyin: 'Wǒ xiǎng qù Zhōngguó xuéxí Hànyǔ.',
+        meaningVi: 'Tôi muốn đi Trung Quốc học tiếng Trung.',
       },
     ],
     wordFormation: {
@@ -325,6 +395,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-17',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-6',
+    isOfficialHsk1: true,
     topic: 'Học tập & Ngôn ngữ',
     hanzi: '汉语',
     pinyin: 'Hànyǔ',
@@ -332,9 +404,9 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Danh từ',
     examples: [
       {
-        hanzi: '我每天学习汉语。',
-        pinyin: 'Wǒ měitiān xuéxí Hànyǔ.',
-        meaningVi: 'Tôi học tiếng Trung mỗi ngày.',
+        hanzi: '我喜欢学习汉语。',
+        pinyin: 'Wǒ xǐhuan xuéxí Hànyǔ.',
+        meaningVi: 'Tôi thích học tiếng Trung.',
       },
     ],
     wordFormation: {
@@ -349,6 +421,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-18',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-6',
+    isOfficialHsk1: true,
     topic: 'Học tập & Ngôn ngữ',
     hanzi: '学习',
     pinyin: 'xuéxí',
@@ -373,6 +447,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-19',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-6',
+    isOfficialHsk1: true,
     topic: 'Học tập & Ngôn ngữ',
     hanzi: '书',
     pinyin: 'shū',
@@ -389,6 +465,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-20',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-6',
+    isOfficialHsk1: true,
     topic: 'Học tập & Ngôn ngữ',
     hanzi: '看',
     pinyin: 'kàn',
@@ -405,6 +483,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-21',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-8',
+    isOfficialHsk1: true,
     topic: 'Ăn uống & Sinh hoạt',
     hanzi: '吃',
     pinyin: 'chī',
@@ -421,6 +501,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-22',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-8',
+    isOfficialHsk1: true,
     topic: 'Ăn uống & Sinh hoạt',
     hanzi: '喝',
     pinyin: 'hē',
@@ -437,6 +519,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-23',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-8',
+    isOfficialHsk1: true,
     topic: 'Ăn uống & Sinh hoạt',
     hanzi: '茶',
     pinyin: 'chá',
@@ -453,6 +537,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-24',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-8',
+    isOfficialHsk1: true,
     topic: 'Ăn uống & Sinh hoạt',
     hanzi: '水',
     pinyin: 'shuǐ',
@@ -460,15 +546,17 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Danh từ',
     examples: [
       {
-        hanzi: '我想喝一杯水。',
-        pinyin: 'Wǒ xiǎng hē yì bēi shuǐ.',
-        meaningVi: 'Tôi muốn uống một cốc nước.',
+        hanzi: '我想喝一点儿水。',
+        pinyin: 'Wǒ xiǎng hē yìdiǎnr shuǐ.',
+        meaningVi: 'Tôi muốn uống một chút nước.',
       },
     ],
   },
   {
     id: 'voc-hsk1-25',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-8',
+    isOfficialHsk1: true,
     topic: 'Ăn uống & Sinh hoạt',
     hanzi: '米饭',
     pinyin: 'mǐfàn',
@@ -493,16 +581,18 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-26',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-7',
+    isOfficialHsk1: false,
     topic: 'Đời sống & Công nghệ',
     hanzi: '电话',
     pinyin: 'diànhuà',
     meaningVi: 'Điện thoại',
-    partOfSpeech: 'Danh từ',
+    partOfSpeech: 'Danh từ (Bổ trợ)',
     examples: [
       {
-        hanzi: '这是我的电话号码。',
-        pinyin: 'Zhè shì wǒ de diànhuà hàomǎ.',
-        meaningVi: 'Đây là số điện thoại của tôi.',
+        hanzi: '我妈妈在打电话。',
+        pinyin: 'Wǒ māma zài dǎ diànhuà.',
+        meaningVi: 'Mẹ tôi đang gọi điện thoại.',
       },
     ],
     wordFormation: {
@@ -513,10 +603,13 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
       explanationVi: '电 (điện) + 话 (lời nói) → 电话 (thiết bị truyền lời nói bằng điện = điện thoại). Từ ghép hiện đại không nên hiểu rời rạc từng chữ.',
       isLiteral: false,
     },
+    usageNoteVi: 'Danh từ bổ trợ hữu ích (trong bảng HSK 1 chính thức, mục chính thức là cụm động từ 打电话 dǎ diànhuà).',
   },
   {
     id: 'voc-hsk1-27',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-7',
+    isOfficialHsk1: true,
     topic: 'Đời sống & Công nghệ',
     hanzi: '电脑',
     pinyin: 'diànnǎo',
@@ -524,8 +617,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     partOfSpeech: 'Danh từ',
     examples: [
       {
-        hanzi: '桌子上有一台电脑。',
-        pinyin: 'Zhuōzi shàng yǒu yì tái diànnǎo.',
+        hanzi: '桌子上有一个电脑。',
+        pinyin: 'Zhuōzi shàng yǒu yí gè diànnǎo.',
         meaningVi: 'Trên bàn có một chiếc máy tính.',
       },
     ],
@@ -541,6 +634,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-28',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-5',
+    isOfficialHsk1: true,
     topic: 'Thời gian & Lịch trình',
     hanzi: '今天',
     pinyin: 'jīntiān',
@@ -557,6 +652,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-29',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-5',
+    isOfficialHsk1: true,
     topic: 'Thời gian & Lịch trình',
     hanzi: '明天',
     pinyin: 'míngtiān',
@@ -573,11 +670,13 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-30',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-5',
+    isOfficialHsk1: false,
     topic: 'Thời gian & Lịch trình',
     hanzi: '每天',
     pinyin: 'měitiān',
     meaningVi: 'Mỗi ngày, hằng ngày',
-    partOfSpeech: 'Đại từ / Phó từ thời gian',
+    partOfSpeech: 'Đại từ thời gian (Bổ trợ · HSK 2)',
     examples: [
       {
         hanzi: '我每天都喝茶。',
@@ -585,10 +684,13 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
         meaningVi: 'Mỗi ngày tôi đều uống trà.',
       },
     ],
+    usageNoteVi: 'Từ bổ trợ thuộc khung HSK 2 (được giữ nguyên ID từ bản khởi đầu để bảo toàn tiến độ ôn tập của người học, không tính vào mốc 150 từ HSK 1 chính thức).',
   },
   {
     id: 'voc-hsk1-31',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Ngữ pháp & Động từ cốt lõi',
     hanzi: '是',
     pinyin: 'shì',
@@ -605,6 +707,8 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-32',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
+    isOfficialHsk1: true,
     topic: 'Ngữ pháp & Động từ cốt lõi',
     hanzi: '不',
     pinyin: 'bù',
@@ -617,11 +721,14 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
         meaningVi: 'Tôi không phải là giáo viên, tôi là học sinh.',
       },
     ],
+    usageNoteVi: 'Pinyin từ điển là bù (Thanh 4). Khi đứng trước âm tiết Thanh 4 (như 是, 去, 客气), phát âm biến điệu thành Thanh 2 (bú).',
   },
   {
     id: 'voc-hsk1-33',
     level: 'hsk-1',
-    topic: 'Ngữ pháp & Động từ cốt lõi',
+    lessonId: 'lesson-hsk1-11',
+    isOfficialHsk1: true,
+    topic: 'Di chuyển & Giao thông',
     hanzi: '去',
     pinyin: 'qù',
     meaningVi: 'Đi, đi đến',
@@ -637,7 +744,9 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
   {
     id: 'voc-hsk1-34',
     level: 'hsk-1',
-    topic: 'Ngữ pháp & Động từ cốt lõi',
+    lessonId: 'lesson-hsk1-13',
+    isOfficialHsk1: true,
+    topic: 'Sở thích & Ý định',
     hanzi: '喜欢',
     pinyin: 'xǐhuan',
     meaningVi: 'Thích',
@@ -651,3 +760,30 @@ export const HSK1_VOCABULARY: VocabularyItem[] = [
     ],
   },
 ];
+
+const RAW_COMBINED_HSK1_VOCABULARY: VocabularyItem[] = [
+  ...STARTER_HSK1_VOCABULARY,
+  ...HSK1_VOCAB_EXPANSION,
+];
+
+/**
+ * Complete HSK 1 vocabulary dataset (153 total entries):
+ * - Exactly 150 unique official HSK 2.0 (Hanban 2012) Level 1 entries (`isOfficialHsk1 === true`)
+ * - 3 preserved supplementary beginner expressions (`isOfficialHsk1 === false`)
+ */
+export const HSK1_VOCABULARY: VocabularyItem[] = RAW_COMBINED_HSK1_VOCABULARY.map(
+  (item) => ({
+    ...item,
+    pinyinSearchable: item.pinyinSearchable || stripPinyinTones(item.pinyin),
+  })
+);
+
+export const OFFICIAL_HSK1_VOCABULARY: VocabularyItem[] =
+  HSK1_VOCABULARY.filter((item) => item.isOfficialHsk1 === true);
+
+export const SUPPLEMENTARY_HSK1_VOCABULARY: VocabularyItem[] =
+  HSK1_VOCABULARY.filter((item) => item.isOfficialHsk1 === false);
+
+export const OFFICIAL_HSK1_VOCAB_ID_SET = new Set<string>(
+  OFFICIAL_HSK1_VOCABULARY.map((item) => item.id)
+);

@@ -42,22 +42,42 @@ export const HanziExplorerView: React.FC<HanziExplorerViewProps> = ({
       {/* Header & Optional Module Notice */}
       <div className="space-y-2">
         <div className="text-xs sm:text-sm font-semibold text-[#059669] dark:text-emerald-400">
-          Công cụ bổ trợ tùy chọn · Không bắt buộc học thuộc lòng trước
+          Công cụ bổ trợ tùy chọn · Không bắt buộc học thuộc lòng trước khi học Từ vựng &amp; Hội thoại
         </div>
         <h1 className="text-[28px] sm:text-[32px] font-bold text-stone-900 dark:text-slate-100 leading-tight">
-          Khám phá Bộ thủ & Cấu trúc Chữ Hán
+          Khám phá Bộ thủ &amp; Cấu trúc Chữ Hán
         </h1>
         <p className="text-[15px] sm:text-base text-stone-600 dark:text-slate-300 leading-relaxed max-w-4xl">
-          Trên 80% chữ Hán hiện đại là chữ Hình thanh (gồm một phần gợi ý trường nghĩa và một phần gợi ý âm đọc). Phân biệt rõ{' '}
-          <strong className="text-stone-900 dark:text-slate-100">
-            Bộ thủ tra từ điển / Thành phần biểu nghĩa
-          </strong>{' '}
-          với{' '}
-          <strong className="text-stone-900 dark:text-slate-100">
-            Thành phần gợi âm đọc
-          </strong>{' '}
-          giúp bạn nhớ chữ tự nhiên hơn. Bấm vào Pinyin của bất kỳ bộ thủ hay chữ mẫu nào để nghe phát âm.
+          Trên 80% chữ Hán hiện đại là chữ Hình thanh. Bạn không cần học thuộc toàn bộ bộ thủ mới học được HSK 1; hãy xem phần này như công cụ tra cứu nhẹ nhàng khi muốn hiểu thêm cấu trúc chữ. Bấm vào Pinyin của bất kỳ bộ thủ hay chữ mẫu nào để nghe phát âm.
         </p>
+      </div>
+
+      {/* 3-Card Legend: Dictionary Radical vs Semantic Component vs Phonetic Component */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-4 space-y-1.5">
+          <div className="text-xs font-bold text-[#059669] dark:text-emerald-400">
+            1. Bộ thủ tra từ điển (Dictionary Radical)
+          </div>
+          <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
+            Thành phần được quy ước để xếp mục lục chữ Hán trong từ điển (ví dụ: 亻, 女, 氵, 口, 木, 日). Phần lớn bộ thủ cũng đồng thời gợi ý nhóm nghĩa, nhưng không phải lúc nào cũng trùng 100% với nghĩa hiện đại.
+          </p>
+        </div>
+        <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-4 space-y-1.5">
+          <div className="text-xs font-bold text-blue-700 dark:text-blue-400">
+            2. Thành phần biểu nghĩa (Semantic Component)
+          </div>
+          <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
+            Gợi ý trường nghĩa liên quan của chữ (ví dụ: 氵 liên quan đến nước/chất lỏng như 汉, 没; 讠 liên quan đến lời nói như 语, 谢, 说, 请).
+          </p>
+        </div>
+        <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-4 space-y-1.5">
+          <div className="text-xs font-bold text-amber-700 dark:text-amber-400">
+            3. Thành phần biểu âm (Phonetic Component)
+          </div>
+          <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
+            Mượn âm đọc gần giống hoặc cùng vần, KHÔNG mang nghĩa gốc của chữ đó (ví dụ: 马 mǎ trong 妈 mā và 吗 ma; 门 mén trong 们 men và 问 wèn).
+          </p>
+        </div>
       </div>
 
       {/* Two-Column Explorer */}

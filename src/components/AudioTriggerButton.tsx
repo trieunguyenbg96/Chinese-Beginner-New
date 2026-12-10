@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Volume2, VolumeX, Square, Snail } from 'lucide-react';
 import { audioService, AudioSystemStatus } from '../services/audioService';
 
@@ -19,36 +19,29 @@ export const AudioTriggerButton: React.FC<AudioTriggerButtonProps> = ({
   size = 'md',
   className = '',
 }) => {
+  const uniqueId = useId();
+  const buttonTargetId = `audio-btn-${uniqueId}`;
   const [status, setStatus] = useState<AudioSystemStatus>(
     audioService.getStatus()
   );
-  const [activeThisButton, setActiveThisButton] = useState(false);
 
   useEffect(() => {
     return audioService.subscribe((newStatus) => {
       setStatus(newStatus);
-      if (!newStatus.isSpeaking) {
-        setActiveThisButton(false);
-      }
     });
   }, []);
 
   const isUnavailable = !status.canPlayMandarin;
+  const activeThisButton =
+    status.isSpeaking && status.activeTargetId === buttonTargetId;
 
   const handlePlay = (e: React.MouseEvent, speed: 'normal' | 'slow') => {
     e.stopPropagation();
-    if (activeThisButton && status.isSpeaking) {
+    if (activeThisButton) {
       audioService.stop();
-      setActiveThisButton(false);
       return;
     }
-    setActiveThisButton(true);
-    const ok = audioService.speak(text, speed, () => {
-      setActiveThisButton(false);
-    });
-    if (!ok) {
-      setActiveThisButton(false);
-    }
+    audioService.speak(text, speed, undefined, buttonTargetId);
   };
 
   const btnPadding =

@@ -1,6 +1,8 @@
 import { Dialogue, Exercise, HanziComponentItem } from '../types/curriculum';
+import { DIALOGUES_EXPANSION } from './dialoguesExpansion';
+import { SENTENCE_EXERCISES_EXPANSION } from './sentenceExercisesExpansion';
 
-export const SENTENCE_EXERCISES: Exercise[] = [
+const LEGACY_SENTENCE_EXERCISES: Exercise[] = [
   {
     id: 'ex-sent-01',
     level: 'hsk-1',
@@ -161,6 +163,11 @@ export const SENTENCE_EXERCISES: Exercise[] = [
   },
 ];
 
+export const SENTENCE_EXERCISES: Exercise[] = [
+  ...LEGACY_SENTENCE_EXERCISES,
+  ...SENTENCE_EXERCISES_EXPANSION,
+];
+
 export const REVIEW_DRILL_EXERCISES: Exercise[] = [
   {
     id: 'ex-drill-01',
@@ -259,12 +266,19 @@ export const REVIEW_DRILL_EXERCISES: Exercise[] = [
   },
 ];
 
-export const DIALOGUES: Dialogue[] = [
+const LEGACY_DIALOGUES: Dialogue[] = [
   {
     id: 'dlg-hsk1-01',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-1',
     titleVi: 'Hội thoại 1: Làm quen ngày đầu đến lớp',
     situationVi: 'Minh (du học sinh Việt Nam) gặp Lan (sinh viên Trung Quốc) tại hành lang lớp học tiếng Trung.',
+    vocabIds: ['voc-hsk1-01', 'voc-hsk1-12', 'voc-hsk1-13', 'voc-hsk1-17', 'voc-hsk1-18', 'voc-hsk1-20', 'voc-hsk1-30', 'voc-hsk1-31', 'voc-hsk1-32', 'voc-hsk1-38'],
+    supplementaryTerms: [
+      { hanzi: '请问', pinyin: 'qǐngwèn', meaningVi: 'xin hỏi (giao tiếp lịch sự bổ trợ)' },
+      { hanzi: '也', pinyin: 'yě', meaningVi: 'cũng (phó từ bổ trợ HSK 2)' },
+      { hanzi: '每天', pinyin: 'měitiān', meaningVi: 'mỗi ngày (từ bổ trợ)' },
+    ],
     turns: [
       {
         id: 't-1-1',
@@ -341,8 +355,15 @@ export const DIALOGUES: Dialogue[] = [
   {
     id: 'dlg-hsk1-02',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-8',
     titleVi: 'Hội thoại 2: Mời trà và dùng bữa trưa',
     situationVi: 'Giờ nghỉ trưa, Tiểu Vương mời bạn cùng lớp uống đồ uống và hỏi kế hoạch ăn trưa.',
+    vocabIds: ['voc-hsk1-02', 'voc-hsk1-03', 'voc-hsk1-21', 'voc-hsk1-22', 'voc-hsk1-23', 'voc-hsk1-24', 'voc-hsk1-25', 'voc-hsk1-28', 'voc-hsk1-34', 'voc-hsk1-86', 'voc-hsk1-148'],
+    supplementaryTerms: [
+      { hanzi: '还是', pinyin: 'háishi', meaningVi: 'hay là (câu hỏi lựa chọn HSK 2)' },
+      { hanzi: '一起', pinyin: 'yìqǐ', meaningVi: 'cùng nhau (bổ trợ HSK 2)' },
+      { hanzi: '吧', pinyin: 'ba', meaningVi: 'nhé / đi (trợ từ đề nghị bổ trợ HSK 2)' },
+    ],
     turns: [
       {
         id: 't-2-1',
@@ -405,8 +426,11 @@ export const DIALOGUES: Dialogue[] = [
   {
     id: 'dlg-hsk1-03',
     level: 'hsk-1',
+    lessonId: 'lesson-hsk1-5',
     titleVi: 'Hội thoại 3: Hỏi lịch trình ngày mai & xin lỗi',
     situationVi: 'Hai người bạn trao đổi qua điện thoại về lịch học ngày mai.',
+    vocabIds: ['voc-hsk1-04', 'voc-hsk1-05', 'voc-hsk1-06', 'voc-hsk1-15', 'voc-hsk1-29', 'voc-hsk1-33', 'voc-hsk1-37', 'voc-hsk1-82', 'voc-hsk1-90', 'voc-hsk1-96', 'voc-hsk1-123'],
+    supplementaryTerms: [],
     turns: [
       {
         id: 't-3-1',
@@ -468,6 +492,11 @@ export const DIALOGUES: Dialogue[] = [
       },
     ],
   },
+];
+
+export const DIALOGUES: Dialogue[] = [
+  ...LEGACY_DIALOGUES,
+  ...DIALOGUES_EXPANSION,
 ];
 
 export const HANZI_COMPONENTS: HanziComponentItem[] = [
@@ -630,6 +659,104 @@ export const HANZI_COMPONENTS: HanziComponentItem[] = [
         pinyin: 'ma',
         meaningVi: 'Trợ từ nghi vấn',
         breakdownVi: 'Bộ thủ biểu nghĩa: 口 (ngữ khí miệng) + Thành phần biểu âm: 马 (mǎ → ma)',
+      },
+    ],
+  },
+  {
+    id: 'rad-wood',
+    character: '木',
+    strokes: 4,
+    pinyin: 'mù',
+    meaningVi: 'Bộ Mộc (cây cối, đồ gỗ)',
+    roleType: 'both_radical_and_semantic',
+    explanationVi: 'Bộ Mộc xuất hiện trong các chữ Hán liên quan đến cây cối, đồ nội thất bằng gỗ hoặc thực vật trong HSK 1.',
+    exampleCharacters: [
+      {
+        hanzi: '桌',
+        pinyin: 'zhuō',
+        meaningVi: 'Cái bàn (trong 桌子)',
+        breakdownVi: '卓 (zhuó - thành phần biểu âm) + 木 (gỗ - thành phần biểu nghĩa)',
+      },
+      {
+        hanzi: '椅',
+        pinyin: 'yǐ',
+        meaningVi: 'Cái ghế (trong 椅子)',
+        breakdownVi: '木 (gỗ - bộ thủ biểu nghĩa) + 奇 (qí - thành phần biểu âm cổ)',
+      },
+      {
+        hanzi: '果',
+        pinyin: 'guǒ',
+        meaningVi: 'Quả, trái cây (trong 水果, 苹果)',
+        breakdownVi: 'Chữ tượng hình vẽ quả mọc trên ngọn cây 木.',
+      },
+    ],
+  },
+  {
+    id: 'rad-sun',
+    character: '日',
+    strokes: 4,
+    pinyin: 'rì',
+    meaningVi: 'Bộ Nhật (mặt trời, thời gian, ngày)',
+    roleType: 'both_radical_and_semantic',
+    explanationVi: 'Bộ Nhật (日) gắn liền với ánh sáng, mặt trời và các khái niệm thời gian rất quen thuộc ở HSK 1.',
+    exampleCharacters: [
+      {
+        hanzi: '明',
+        pinyin: 'míng',
+        meaningVi: 'Sáng / Ngày mai (trong 明天)',
+        breakdownVi: 'Chữ hội ý kết hợp 日 (mặt trời) + 月 (mặt trăng) → ánh sáng rực rỡ.',
+      },
+      {
+        hanzi: '昨',
+        pinyin: 'zuó',
+        meaningVi: 'Hôm qua (trong 昨天)',
+        breakdownVi: '日 (ngày/thời gian - biểu nghĩa) + 乍 (zhà - gợi âm cổ)',
+      },
+      {
+        hanzi: '星',
+        pinyin: 'xīng',
+        meaningVi: 'Ngôi sao / Tuần (trong 星期)',
+        breakdownVi: '日 (thiên thể/thời gian) + 生 (shēng - thành phần biểu âm)',
+      },
+    ],
+  },
+  {
+    id: 'rad-heart',
+    character: '心 / 忄',
+    strokes: 4,
+    pinyin: 'xīn',
+    meaningVi: 'Bộ Tâm (trái tim, suy nghĩ, cảm xúc)',
+    roleType: 'both_radical_and_semantic',
+    explanationVi: 'Khi nằm ở đáy chữ viết là 心 (4 nét); khi đứng bên trái biến thành 忄 (Tâm đứng, 3 nét). Thường chỉ hoạt động tư duy hoặc tình cảm.',
+    exampleCharacters: [
+      {
+        hanzi: '想',
+        pinyin: 'xiǎng',
+        meaningVi: 'Muốn, nghĩ, nhớ',
+        breakdownVi: '相 (xiāng - thành phần biểu âm) + 心 (tư duy/tâm trí - biểu nghĩa)',
+      },
+      {
+        hanzi: '怎',
+        pinyin: 'zěn',
+        meaningVi: 'Sao, thế nào (trong 怎么, 怎么样)',
+        breakdownVi: '乍 (gợi âm cổ) + 心 (tâm trạng thắc mắc)',
+      },
+    ],
+  },
+  {
+    id: 'comp-phonetic-men',
+    character: '门',
+    strokes: 3,
+    pinyin: 'mén',
+    meaningVi: 'Cánh cửa (vừa là bộ thủ tra từ điển, vừa hay làm thành phần biểu âm)',
+    roleType: 'phonetic_component',
+    explanationVi: 'Trong 们 (men - hậu tố số nhiều), chữ 门 KHÔNG mang nghĩa "cánh cửa" mà mượn âm "mén → men" để biểu âm; phần biểu nghĩa là 亻 (người). Đây là ví dụ rõ ràng giúp phân biệt bộ thủ và thành phần biểu âm.',
+    exampleCharacters: [
+      {
+        hanzi: '们',
+        pinyin: 'men',
+        meaningVi: 'Các, chúng (trong 我们)',
+        breakdownVi: '亻 (người - biểu nghĩa) + 门 (mén - thành phần biểu âm)',
       },
     ],
   },

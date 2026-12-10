@@ -22,7 +22,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   VolumeX,
+  ClipboardCheck,
 } from 'lucide-react';
+import { AssessmentsView } from './components/AssessmentsView';
 import { ConversationsView } from './components/ConversationsView';
 import { CurriculumView } from './components/CurriculumView';
 import { DashboardView } from './components/DashboardView';
@@ -43,6 +45,7 @@ import {
   saveUserProgress,
 } from './services/storageService';
 import {
+  AssessmentRecord,
   NavigationTab,
   ReviewRating,
   UserPreferences,
@@ -73,6 +76,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     id: 'conversations',
     labelVi: 'Hội thoại',
     icon: MessageSquare,
+    isPrimaryFive: false,
+  },
+  {
+    id: 'assessments',
+    labelVi: 'Kiểm tra HSK 1',
+    icon: ClipboardCheck,
     isPrimaryFive: false,
   },
   { id: 'hanzi', labelVi: 'Bộ thủ Hán tự', icon: Grid, isPrimaryFive: false },
@@ -271,6 +280,29 @@ export default function App() {
 
   const handleImportProgress = (imported: UserProgress) => {
     setProgress(imported);
+  };
+
+  const handleSaveAssessmentRecord = (record: AssessmentRecord) => {
+    const today = getLocalCalendarDate();
+    setProgress((prev) => {
+      const xpToAward = record.passed ? 40 : 20;
+      const activityKey = record.passed
+        ? `assessment_pass:${record.assessmentId}`
+        : `assessment_attempt:${record.assessmentId}`;
+      const { updated } = awardIdempotentActivityXp(
+        prev,
+        activityKey,
+        xpToAward,
+        today
+      );
+      return {
+        ...updated,
+        assessmentRecords: {
+          ...(updated.assessmentRecords || {}),
+          [record.assessmentId]: record,
+        },
+      };
+    });
   };
 
   const handleResetProgress = () => {
@@ -665,6 +697,17 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'assessments' && (
+            <AssessmentsView
+              progress={progress}
+              onSaveAssessmentRecord={handleSaveAssessmentRecord}
+              onAddToReviewQueue={handleAddVocabToReviewQueue}
+              onOpenLesson={handleOpenLesson}
+              onNavigate={handleNavigate}
+              onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
+            />
+          )}
+
           {activeTab === 'hanzi' && <HanziExplorerView progress={progress} />}
 
           {activeTab === 'review' && (
@@ -690,14 +733,14 @@ export default function App() {
         {/* Quiet Footer */}
         <footer className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 border-t border-stone-200/80 dark:border-slate-800/80 text-xs text-stone-500 dark:text-slate-400 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span>
-            Chinese Beginner · Tiếng Trung giản thể & Hanyu Pinyin cho người Việt mới bắt đầu
+            Chinese Beginner <span className="font-mono text-[11px] opacity-80">v1.0.0-beta</span> · Tiếng Trung giản thể &amp; Hanyu Pinyin cho người Việt mới bắt đầu
           </span>
           <button
             type="button"
             onClick={() => handleNavigate('settings')}
             className="text-left sm:text-right hover:text-[#059669] dark:hover:text-emerald-400 transition-colors"
           >
-            Xem thông tin lộ trình HSK 2.0 & Cài đặt dữ liệu →
+            Thông tin Public Beta, lộ trình HSK 2.0 &amp; Cài đặt dữ liệu →
           </button>
         </footer>
       </div>

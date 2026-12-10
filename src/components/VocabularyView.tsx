@@ -10,7 +10,13 @@ import {
   Puzzle,
   Layers,
 } from 'lucide-react';
-import { HSK1_VOCABULARY } from '../data/vocabData';
+import {
+  HSK1_VOCABULARY,
+  OFFICIAL_HSK1_VOCABULARY,
+  OFFICIAL_HSK1_VOCAB_ID_SET,
+  SUPPLEMENTARY_HSK1_VOCABULARY,
+} from '../data/vocabData';
+import { HSK1_COMPLETE_LESSONS } from '../data/hsk1LessonsData';
 import { AudioTriggerButton } from './AudioTriggerButton';
 import { InteractivePinyin } from './InteractivePinyin';
 import { audioService } from '../services/audioService';
@@ -22,11 +28,13 @@ import {
 import { UserProgress, VocabularyItem } from '../types/curriculum';
 import { matchesSearchQuery } from '../utils/pinyinUtils';
 import {
-  countLearnedAndMasteredVocab,
+  countVocabProgressBySet,
   getLocalCalendarDate,
-  getVocabMasteryStatus,
+  getVocabDetailedStatus,
   isReviewDue,
 } from '../utils/srsScheduler';
+
+const VOCAB_PAGE_SIZE = 24;
 
 interface VocabularyViewProps {
   progress: UserProgress;
@@ -41,16 +49,24 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTopic, setSelectedTopic] = useState<string>('all');
+  const [selectedLesson, setSelectedLesson] = useState<string>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'official' | 'supplementary'>('all');
   const [statusFilter, setStatusFilter] = useState<
-    'all' | 'favorites' | 'in_review' | 'mastered' | 'word_formation'
+    'all' | 'unseen' | 'learning' | 'scheduled' | 'mastered' | 'favorites' | 'word_formation'
   >('all');
   const [viewMode, setViewMode] = useState<'grid' | 'flashcard'>('grid');
+  const [currentPage, setCurrentPage] = useState(0);
   const [flashcardIndex, setFlashcardIndex] = useState(0);
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
   const todayIso = getLocalCalendarDate();
-  const { learnedCount, masteredCount } = countLearnedAndMasteredVocab(
-    progress.reviewStates
+  const {
+    officialLearnedCount,
+    officialMasteredCount,
+    supplementaryLearnedCount,
+  } = countVocabProgressBySet(
+    progress.reviewStates,
+    OFFICIAL_HSK1_VOCAB_ID_SET
   );
 
   const topics = useMemo(() => {
@@ -63,30 +79,41 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
     return HSK1_VOCABULARY.filter((item) => {
       if (!matchesSearchQuery(searchQuery, item)) return false;
       if (selectedTopic !== 'all' && item.topic !== selectedTopic) return false;
-      if (
-        statusFilter === 'favorites' &&
-        !progress.favoriteVocabIds.includes(item.id)
-      ) {
+      if (selectedLesson !== 'all' && item.lessonId !== selectedLesson) return false;
+      if (scopeFilter === 'official' && item.isOfficialHsk1 === false) return false;
+      if (scopeFilter === 'supplementary' && item.isOfficialHsk1 !== false) return false;
+
+      const detailedStatus = getVocabDetailedStatus(
+        progress.reviewStates[item.id],
+        todayIso
+      );
+      if (statusFilter === 'favorites' && !progress.favoriteVocabIds.includes(item.id)) {
         return false;
       }
-      if (
-        statusFilter === 'in_review' &&
-        !progress.reviewStates[item.id]
-      ) {
-        return false;
-      }
-      if (
-        statusFilter === 'mastered' &&
-        getVocabMasteryStatus(progress.reviewStates[item.id]) !== 'mastered'
-      ) {
-        return false;
-      }
-      if (statusFilter === 'word_formation' && !item.wordFormation) {
-        return false;
-      }
+      if (statusFilter === 'unseen' && detailedStatus !== 'unseen') return false;
+      if (statusFilter === 'learning' && detailedStatus !== 'learning') return false;
+      if (statusFilter === 'scheduled' && detailedStatus !== 'scheduled') return false;
+      if (statusFilter === 'mastered' && detailedStatus !== 'mastered') return false;
+      if (statusFilter === 'word_formation' && !item.wordFormation) return false;
       return true;
     });
-  }, [searchQuery, selectedTopic, statusFilter, progress]);
+  }, [
+    searchQuery,
+    selectedTopic,
+    selectedLesson,
+    scopeFilter,
+    statusFilter,
+    progress.reviewStates,
+    progress.favoriteVocabIds,
+    todayIso,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredVocab.length / VOCAB_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages - 1);
+  const paginatedVocab = useMemo(() => {
+    const start = safePage * VOCAB_PAGE_SIZE;
+    return filteredVocab.slice(start, start + VOCAB_PAGE_SIZE);
+  }, [filteredVocab, safePage]);
 
   const wordFormationItems = useMemo(
     () => HSK1_VOCABULARY.filter((v) => Boolean(v.wordFormation)),
@@ -100,13 +127,18 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
 
   const getReviewStatusText = (item: VocabularyItem): string => {
     const st = progress.reviewStates[item.id];
-    const mastery = getVocabMasteryStatus(st);
-    if (!st || mastery === 'unseen') return 'Chưa học / Chưa vào SRS';
-    const masteryLabel = mastery === 'mastered' ? 'Đã thành thạo' : 'Đã học';
-    if (isReviewDue(st, todayIso)) {
-      return `${masteryLabel} · Đến hạn ôn hôm nay (${st.dueDateIso})`;
+    const detailed = getVocabDetailedStatus(st, todayIso);
+    if (detailed === 'unseen' || !st) return 'Chưa học';
+    if (detailed === 'mastered') {
+      return `Đã thành thạo (${st.repetitions} lần · Hẹn ${st.dueDateIso})`;
     }
-    return `${masteryLabel} (${st.repetitions} lần) · Hẹn ${st.dueDateIso}`;
+    if (detailed === 'scheduled') {
+      return `Đã lên lịch ôn (${st.repetitions} lần · Hẹn ${st.dueDateIso})`;
+    }
+    if (isReviewDue(st, todayIso)) {
+      return `Đang học · Đến hạn ôn hôm nay (${st.dueDateIso})`;
+    }
+    return `Đang học (${st.repetitions} lần)`;
   };
 
   const currentFlashcard =
@@ -171,9 +203,9 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
 
       {/* Search and Filters Bar */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-5 space-y-4 shadow-2xs">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           {/* Search Input */}
-          <div className="md:col-span-6 relative">
+          <div className="md:col-span-4 relative">
             <label htmlFor="vocab-search-input" className="sr-only">
               Tìm kiếm từ vựng bằng chữ Hán, Pinyin hoặc tiếng Việt
             </label>
@@ -187,15 +219,61 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
+                setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
-              placeholder="Tìm chữ Hán (学生), Pinyin (xuesheng / xuésheng) hoặc tiếng Việt..."
-              className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm sm:text-[15px] rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:border-[#059669]"
+              placeholder="Tìm chữ Hán, Pinyin (xuesheng) hoặc tiếng Việt..."
+              className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:border-[#059669]"
             />
           </div>
 
+          {/* Scope Filter */}
+          <div className="md:col-span-2">
+            <label htmlFor="vocab-scope-select" className="sr-only">
+              Phạm vi HSK 1
+            </label>
+            <select
+              id="vocab-scope-select"
+              value={scopeFilter}
+              onChange={(e) => {
+                setScopeFilter(e.target.value as typeof scopeFilter);
+                setCurrentPage(0);
+                setFlashcardIndex(0);
+              }}
+              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+            >
+              <option value="all">Toàn bộ ({HSK1_VOCABULARY.length})</option>
+              <option value="official">Chính thức HSK 1 ({OFFICIAL_HSK1_VOCABULARY.length})</option>
+              <option value="supplementary">Từ bổ trợ ({SUPPLEMENTARY_HSK1_VOCABULARY.length})</option>
+            </select>
+          </div>
+
+          {/* Lesson Filter */}
+          <div className="md:col-span-2">
+            <label htmlFor="vocab-lesson-select" className="sr-only">
+              Lọc theo bài học
+            </label>
+            <select
+              id="vocab-lesson-select"
+              value={selectedLesson}
+              onChange={(e) => {
+                setSelectedLesson(e.target.value);
+                setCurrentPage(0);
+                setFlashcardIndex(0);
+              }}
+              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+            >
+              <option value="all">Tất cả bài (1–14)</option>
+              {HSK1_COMPLETE_LESSONS.slice(0, 14).map((les, idx) => (
+                <option key={les.id} value={les.id}>
+                  Bài {idx + 1} ({les.vocabIds.length} từ)
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Topic Dropdown */}
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <label htmlFor="vocab-topic-select" className="sr-only">
               Lọc theo chủ đề
             </label>
@@ -204,9 +282,10 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
               value={selectedTopic}
               onChange={(e) => {
                 setSelectedTopic(e.target.value);
+                setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm sm:text-[15px] rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
             >
               <option value="all">Tất cả chủ đề ({topics.length})</option>
               {topics.map((t) => (
@@ -217,8 +296,8 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
             </select>
           </div>
 
-          {/* Status Filter */}
-          <div className="md:col-span-3">
+          {/* 4-State Status Filter */}
+          <div className="md:col-span-2">
             <label htmlFor="vocab-status-select" className="sr-only">
               Lọc theo trạng thái
             </label>
@@ -227,51 +306,52 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value as typeof statusFilter);
+                setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm sm:text-[15px] rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
             >
-              <option value="all">Tất cả từ ({HSK1_VOCABULARY.length})</option>
-              <option value="word_formation">
-                Có giải thích ghép từ ({wordFormationItems.length})
-              </option>
-              <option value="favorites">
-                Đã lưu yêu thích ({progress.favoriteVocabIds.length})
-              </option>
-              <option value="in_review">
-                Đã học / Trong lịch SRS ({learnedCount})
-              </option>
-              <option value="mastered">
-                Đã thành thạo SRS ({masteredCount})
-              </option>
+              <option value="all">Mọi trạng thái</option>
+              <option value="unseen">Chưa học</option>
+              <option value="learning">Đang học (đến hạn)</option>
+              <option value="scheduled">Đã lên lịch ôn</option>
+              <option value="mastered">Đã thành thạo</option>
+              <option value="word_formation">Có ghép từ ({wordFormationItems.length})</option>
+              <option value="favorites">Yêu thích ({progress.favoriteVocabIds.length})</option>
             </select>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-stone-500 dark:text-slate-400">
           <span>
-            Đang hiển thị{' '}
+            Hiển thị{' '}
             <strong className="text-stone-900 dark:text-slate-100 tabular-nums">
               {filteredVocab.length}
             </strong>{' '}
-            / {HSK1_VOCABULARY.length} từ vựng HSK 1 · Đã học:{' '}
+            / {HSK1_VOCABULARY.length} mục · Chính thức HSK 1 đã học:{' '}
             <strong className="text-stone-900 dark:text-slate-100 tabular-nums">
-              {learnedCount}
+              {officialLearnedCount}/{OFFICIAL_HSK1_VOCABULARY.length}
             </strong>{' '}
-            · Thành thạo:{' '}
+            (Thành thạo:{' '}
             <strong className="text-[#059669] dark:text-emerald-400 tabular-nums">
-              {masteredCount}
+              {officialMasteredCount}
             </strong>
+            ){supplementaryLearnedCount > 0 ? ` · Bổ trợ đã học: ${supplementaryLearnedCount}/${SUPPLEMENTARY_HSK1_VOCABULARY.length}` : ''}
           </span>
           {(searchQuery ||
             selectedTopic !== 'all' ||
+            selectedLesson !== 'all' ||
+            scopeFilter !== 'all' ||
             statusFilter !== 'all') && (
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
                 setSelectedTopic('all');
+                setSelectedLesson('all');
+                setScopeFilter('all');
                 setStatusFilter('all');
+                setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
               className="text-[#059669] dark:text-emerald-400 font-semibold hover:underline"
@@ -545,7 +625,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
         </section>
       )}
 
-      {/* Grid List View */}
+      {/* Paginated Grid List View (24 cards per page) */}
       {viewMode === 'grid' && (
         <section className="space-y-4">
           {filteredVocab.length === 0 ? (
@@ -553,8 +633,9 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
               Không tìm thấy từ vựng nào khớp với từ khóa "{searchQuery}". Hãy thử tìm bằng chữ Hán, Pinyin không dấu hoặc tiếng Việt.
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredVocab.map((item) => {
+              {paginatedVocab.map((item) => {
                 const isFav = progress.favoriteVocabIds.includes(item.id);
                 const inReview = Boolean(progress.reviewStates[item.id]);
                 const wfTargets = getWordFormationTargets(item);
@@ -568,7 +649,9 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                       {/* Top Metadata Line (Zero-pill discipline: unboxed text with separators) */}
                       <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-slate-400">
                         <div>
-                          <span>HSK 1</span>
+                          <span className={item.isOfficialHsk1 === false ? 'text-amber-700 dark:text-amber-400 font-semibold' : ''}>
+                            {item.isOfficialHsk1 === false ? 'Bổ trợ HSK 1' : 'HSK 1 Chính thức'}
+                          </span>
                           <span aria-hidden="true"> · </span>
                           <span>{item.topic}</span>
                           <span aria-hidden="true"> · </span>
@@ -608,9 +691,19 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                               className="text-base sm:text-lg font-semibold"
                             />
                           </div>
+                          {item.spokenPinyin && item.spokenPinyin !== item.pinyin && (
+                            <div className="text-xs font-medium text-red-700 dark:text-red-400">
+                              Phát âm thực tế (biến điệu): {item.spokenPinyin}
+                            </div>
+                          )}
                           <div className="text-base font-semibold text-stone-800 dark:text-slate-200">
                             {item.meaningVi}
                           </div>
+                          {item.usageNoteVi && (
+                            <p className="text-xs text-stone-500 dark:text-slate-400 leading-relaxed pt-0.5">
+                              Ghi chú: {item.usageNoteVi}
+                            </p>
+                          )}
                         </div>
 
                         <AudioTriggerButton
@@ -732,6 +825,37 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                 );
               })}
             </div>
+
+            {totalPages > 1 && (
+              <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+                <span>
+                  Trang <strong className="text-stone-900 dark:text-slate-100 tabular-nums">{safePage + 1}</strong> / {totalPages} · Đang xem{' '}
+                  <strong className="tabular-nums">{safePage * VOCAB_PAGE_SIZE + 1}</strong>–
+                  <strong className="tabular-nums">{Math.min((safePage + 1) * VOCAB_PAGE_SIZE, filteredVocab.length)}</strong> / {filteredVocab.length} từ
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage === 0}
+                    onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-900 disabled:opacity-40 hover:bg-stone-100"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                    <span>Trang trước</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages - 1}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages - 1, p + 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-900 disabled:opacity-40 hover:bg-stone-100"
+                  >
+                    <span>Trang sau</span>
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+            </>
           )}
         </section>
       )}

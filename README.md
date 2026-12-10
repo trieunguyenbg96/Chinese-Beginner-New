@@ -1,54 +1,87 @@
-# Chinese Beginner — From Zero to Chinese Confidence
+# Chinese Beginner (`v1.0.0-beta`) — From Zero to Chinese Confidence
 
-Ứng dụng web học tiếng Trung giản thể (Simplified Mandarin Chinese) và phiên âm Hanyu Pinyin có dấu thanh điệu dành cho người Việt mới bắt đầu, lấy cảm hứng từ khung chương trình **HSK 2.0 (6 cấp)** với mục tiêu từ vựng tích lũy:
-- **Level 0 (Pinyin):** Ngữ âm nền tảng, Thanh mẫu, Vận mẫu, 4 thanh điệu + thanh nhẹ, quy tắc chính tả và biến điệu (Tone Sandhi).
-- **HSK 1:** Khung mục tiêu 150 từ tích lũy (Giai đoạn 1 hiện cung cấp **gói nội dung khởi đầu / Starter Content** gồm 34 từ vựng cốt lõi, 5 bài học mở, 10 bài ghép câu và 3 hội thoại thực tế).
-- **HSK 2:** Khung mục tiêu 300 từ tích lũy (*Đang phát triển — Giai đoạn 3*).
-- **HSK 3:** Khung mục tiêu 600 từ tích lũy (*Đang phát triển — Giai đoạn 3*).
+Ứng dụng web học tiếng Trung giản thể (Simplified Mandarin Chinese) và phiên âm Hanyu Pinyin có dấu thanh điệu dành cho người Việt mới bắt đầu từ số 0, xây dựng theo khung chuẩn **HSK 2.0 (6 cấp)**.
 
 ---
 
-## 1. Cài đặt & Khởi chạy (Setup)
+## 1. Phạm vi Giáo trình hiện tại (Phase 02 — Public Beta)
 
-Yêu cầu môi trường: **Node.js >= 18**.
+| Cấp độ | Trạng thái | Nội dung triển khai |
+| :--- | :--- | :--- |
+| **Level 0: Hanyu Pinyin** | **Hoàn chỉnh** | 10 bài học nền tảng, 50 mục ngữ âm (21 thanh mẫu, thanh mẫu rỗng & `y/w`, vận mẫu đơn/kép/mũi/`er`, 4 thanh điệu + thanh nhẹ, biến điệu `3+3`/`不`/`一`, quy tắc chính tả), 51 câu bài tập ngữ âm, bảng ghép âm tiết hợp lệ (27 tổ hợp). |
+| **HSK 1 (HSK 2.0)** | **Hoàn chỉnh** | **15 bài học tiến bộ** (`lesson-hsk1-1` → `lesson-hsk1-15`), **150 từ vựng HSK 1 chính thức** (đối chiếu 1-1 với danh sách chuẩn Hanban 2012) + **3 từ bổ trợ giao tiếp** (`你好`, `电话`, `每天`), **105 bài luyện ghép câu**, **20 hội thoại giao tiếp thực tế**, **30 bài tập nghe hiểu & ngữ pháp** theo bài học, **6 chế độ ôn tập SRS**, và **3 bộ đề kiểm tra thực hành 6 kỹ năng**. |
+| **HSK 2 (300 từ tích lũy)** | Đang phát triển | Dự kiến mở ở Giai đoạn tiếp theo. |
+| **HSK 3 (600 từ tích lũy)** | Đang phát triển | Dự kiến mở ở Giai đoạn tiếp theo. |
+
+> **Công cụ bổ trợ tùy chọn:** *Khám phá Bộ thủ & Cấu trúc Chữ Hán (Hanzi Explorer)* gồm 10 thành phần cốt lõi phân biệt rõ Bộ thủ tra từ điển, Thành phần biểu nghĩa và Thành phần biểu âm — không bắt buộc học thuộc trước khi học Từ vựng hoặc Hội thoại.
+
+---
+
+## 2. Cài đặt, Phát triển & Kiểm thử
+
+Yêu cầu môi trường: **Node.js >= 20** (khuyến nghị Node 22 LTS).
 
 ```bash
-# Cài đặt dependencies
-npm install
+# Cài đặt sạch theo package-lock.json (tương thích Vercel CI)
+npm ci
 
-# Chạy máy chủ phát triển (port 3000)
+# Chạy máy chủ phát triển cục bộ (port 3000)
 npm run dev
 
 # Kiểm tra kiểu TypeScript (Type-check / Lint)
 npm run lint
 
-# Build bản phân phối production
+# Build bản phân phối production (xuất ra thư mục dist/)
 npm run build
+```
+
+### Bộ kiểm thử tự động (Automated Verification Suites)
+
+```bash
+# 1. Toàn vẹn giáo trình Pinyin, SRS & di trú dữ liệu v1 -> v2
+npx tsx scripts/verifyCheckpointA.ts
+
+# 2. Hệ thống phát âm Pinyin tương tác toàn cục (2.370 mục tiêu tương tác)
+npx tsx scripts/verifyInteractiveAudio.ts
+
+# 3. Chuẩn hóa BCP-47 & tương thích TTS trên Android / Desktop
+npx tsx scripts/verifyAudioHotfixV1_1.ts
+
+# 4. Đối chiếu trọn bộ 150 từ HSK 1, 15 bài học, 105 ghép câu, 20 hội thoại, 3 đề kiểm tra & playSequence
+npx tsx scripts/verifyPhase02.ts
 ```
 
 ---
 
-## 2. Kiến trúc & Cấu trúc Thư mục (Data & Architecture)
+## 3. Biến môi trường & Triển khai trên Vercel
 
-Ứng dụng tuân thủ nguyên tắc tách biệt rõ ràng giữa dữ liệu giáo trình tĩnh (static curriculum), logic học tập/SRS, dịch vụ lưu trữ (versioned `localStorage`) và dịch vụ âm thanh (`SpeechSynthesis` zh-CN):
+Ứng dụng là React + Vite SPA tĩnh, không yêu cầu backend trả phí hay khóa API bí mật để học tập:
 
-- `src/types/curriculum.ts`: Định nghĩa toàn bộ kiểu dữ liệu TypeScript có ID ổn định (`Level`, `Lesson`, `VocabularyItem`, `PinyinItem`, `Dialogue`, `Exercise`, `HanziComponentItem`, `ReviewState`, `UserProgress`).
-- `src/data/pinyinData.ts`: Dữ liệu phòng thí nghiệm Pinyin Lab (Thanh mẫu, Vận mẫu, 4 thanh điệu + thanh nhẹ, biến điệu hai thanh 3, biến điệu của `一` và `不`, quy tắc chính tả `j/q/x/y + ü`, và bảng âm tiết hợp lệ).
-- `src/data/vocabData.ts`: 34 từ vựng HSK 1 được biên soạn kỹ lưỡng kèm từ loại, câu ví dụ và phân tích cấu tạo từ ghép (`学 + 生 → 学生`, `电 + 话 → 电话`, `电 + 脑 → 电脑`, `老 + 师 → 老师`).
-- `src/data/exercisesAndDialoguesData.ts`: 10 bài tập sắp xếp câu (hỗ trợ nhiều đáp án đúng, ví dụ `我每天学习汉语。` và `每天我学习汉语。`), 5 bài tập trắc nghiệm ngữ âm/nghe hiểu, 3 hội thoại thực tế và 6 bộ thủ/thành phần Hán tự.
-- `src/data/curriculumData.ts`: Cấu trúc 4 cấp độ, danh sách bài học và hàm `validateCurriculumIntegrity()` kiểm tra trùng lặp ID hoặc tham chiếu hỏng khi khởi động.
-- `src/utils/pinyinUtils.ts`: Chuẩn hóa Unicode (`NFC`), chuẩn hóa dấu câu tiếng Trung/Latinh khi chấm điểm câu và tìm kiếm đa năng (chữ Hán, Pinyin có dấu, Pinyin không dấu, tiếng Việt).
-- `src/utils/srsScheduler.ts`: Thuật toán lặp lại ngắt quãng (Spaced Repetition) xác định với 4 mức `Again / Hard / Good / Easy` theo ngày lịch địa phương (`YYYY-MM-DD`) và tính toán chuỗi ngày học (Streak) thực tế.
-- `src/services/storageService.ts`: Quản lý `localStorage` có đánh phiên bản (`chinese_beginner_progress_v1`), cộng điểm XP bất biến (idempotent — không cộng dồn khi bấm lặp lại), xuất/nhập JSON có xác thực cấu trúc và đặt lại dữ liệu có xác nhận.
-- `src/services/audioService.ts`: Dịch vụ phát âm Web SpeechSynthesis kiểm tra nghiêm ngặt giọng `zh-CN` (không bao giờ tự ý thay bằng giọng tiếng Anh hay tiếng Việt), hỗ trợ tốc độ bình thường/chậm, phát tuần tự hội thoại và hiển thị trạng thái fallback minh bạch nếu thiết bị thiếu giọng `zh-CN`.
+- **Framework Preset:** Vite
+- **Install Command:** `npm ci` (hoặc `npm install`)
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Biến môi trường tùy chọn (Client):**
+  - `VITE_FEEDBACK_URL`: Đường dẫn biểu mẫu đóng góp ý kiến Public Beta hiển thị trong mục **Cài đặt → Thông tin Phiên bản Public Beta**. Để trống nếu chưa cấu hình.
 
 ---
 
-## 3. Hướng dẫn Mở rộng Giáo trình (Expansion Instructions)
+## 4. Kiến trúc mã nguồn chính
 
-1. **Thêm từ vựng mới (`src/data/vocabData.ts`):**
-   - Thêm phần tử `VocabularyItem` mới với `id` duy nhất (ví dụ: `voc-hsk1-35`), đảm bảo `pinyin` dùng chuẩn Unicode NFC có dấu thanh điệu và thêm `wordFormation` nếu là từ ghép đa âm tiết.
-2. **Thêm bài tập ghép câu hoặc bài nghe (`src/data/exercisesAndDialoguesData.ts`):**
-   - Với bài tập `sentence_order`, liệt kê đầy đủ các biến thể trật tự từ hợp lệ trong mảng `acceptedAnswers` (hàm `isSentenceAnswerValid` sẽ tự động chuẩn hóa dấu câu).
-3. **Thêm bài học mới (`src/data/curriculumData.ts`):**
-   - Khai báo `Lesson` với `status: 'available'`, liên kết `vocabIds` và `exerciseIds`. Hàm `validateCurriculumIntegrity()` sẽ tự động kiểm tra tính toàn vẹn của mọi ID tham chiếu.
+- `src/types/curriculum.ts`: Toàn bộ kiểu dữ liệu TypeScript ổn định (`Level`, `Lesson`, `VocabularyItem`, `Dialogue`, `Exercise`, `PracticeAssessment`, `AssessmentRecord`, `UserProgress`).
+- `src/data/vocabData.ts` & `src/data/hsk1VocabExpansion.ts`: 150 từ HSK 1 chính thức (`isOfficialHsk1: true`) + 3 từ bổ trợ (`isOfficialHsk1: false`), giữ nguyên 34 ID di sản (`voc-hsk1-01` → `voc-hsk1-34`).
+- `src/data/hsk1LessonsData.ts`: 15 bài học HSK 1 hoàn chỉnh + 29 bài tập nghe hiểu & ngữ pháp theo bài học (kết hợp bài nghe `ex-drill-04` di sản ở Bài 1).
+- `src/data/sentenceExercisesExpansion.ts` & `src/data/exercisesAndDialoguesData.ts`: 105 bài luyện ghép câu (hỗ trợ nhiều đáp án đúng), 20 hội thoại thực tế, 10 bộ thủ/thành phần Hán tự.
+- `src/data/assessmentsData.ts`: 3 bộ đề thực hành nguyên bản (18 câu/đề, đủ 6 kỹ năng, kèm tuyên bố miễn trừ không phải đề thi chứng chỉ chính thức).
+- `src/utils/pinyinTargetMapper.ts`: Ánh xạ toàn cục 2.370 mục tiêu phát âm tương tác + bộ tách từ dài nhất xác định (`segmentHanziWithLexicon`) bảo đảm chỉ gửi chữ Hán chuẩn tới TTS.
+- `src/services/audioService.ts`: Dịch vụ âm thanh 5 tầng tương thích đa nền tảng Android/iOS/Desktop (`recorded` → `system_mandarin_voice` → `browser_managed` xác nhận bởi người dùng → `server_tts` tùy chọn → `unavailable` minh bạch).
+- `src/services/storageService.ts` & `src/utils/srsScheduler.ts`: Lưu trữ cục bộ `localStorage` (`chinese_beginner_progress_v1`, schema v2), tương thích ngược v1/v2, không tự động bơm từ mới vào hàng đợi SRS, tính tiến độ HSK 1 chính thức tách biệt trên mẫu số 150.
+
+---
+
+## 5. Tài liệu đi kèm
+
+- `CHANGELOG.md`: Lịch sử phiên bản chi tiết.
+- `docs/HSK1_CURRICULUM.md`: Đề cương đầy đủ 15 bài học HSK 1 và đối chiếu 150 từ chuẩn HSK 2.0.
+- `docs/PUBLIC_BETA_TEST_CHECKLIST.md`: Danh mục kiểm thử thủ công trên thiết bị thật trước khi công bố rộng rãi.
+- `docs/PHASE_02_COMPLETION_REPORT.md`: Báo cáo tổng kết kỹ thuật và giáo trình Giai đoạn 02.

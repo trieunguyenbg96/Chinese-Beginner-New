@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Square,
@@ -8,16 +8,21 @@ import {
   HelpCircle,
   MessageCircle,
   VolumeX,
+  ChevronLeft,
+  ChevronRight,
+  Gauge,
 } from 'lucide-react';
 import { DIALOGUES } from '../data/exercisesAndDialoguesData';
+import { HSK1_VOCABULARY } from '../data/vocabData';
 import { audioService, AudioSystemStatus } from '../services/audioService';
 import { AudioTriggerButton } from './AudioTriggerButton';
 import { InteractivePinyin } from './InteractivePinyin';
 import {
   getDialogueTurnSegments,
   getRolePlayPromptSegments,
+  getVocabPronunciationTarget,
 } from '../utils/pinyinTargetMapper';
-import { UserProgress } from '../types/curriculum';
+import { AudioSpeed, UserProgress } from '../types/curriculum';
 
 interface ConversationsViewProps {
   progress: UserProgress;
@@ -40,6 +45,9 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
   const [activeSequentialTurnIdx, setActiveSequentialTurnIdx] = useState<
     number | null
   >(null);
+  const [activeSequentialSpeed, setActiveSequentialSpeed] =
+    useState<AudioSpeed>('normal');
+  const isSequenceActiveRef = useRef(false);
   const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(
     audioService.getStatus()
   );
@@ -53,29 +61,45 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
   useEffect(() => {
     return audioService.subscribe((st) => {
       setAudioStatus(st);
-      if (!st.isSpeaking) {
+      if (!st.isSpeaking && !isSequenceActiveRef.current) {
         setActiveSequentialTurnIdx(null);
       }
     });
   }, []);
 
-  const currentDialogue =
-    DIALOGUES.find((d) => d.id === selectedDialogueId) || DIALOGUES[0];
+  const currentIdx = Math.max(
+    0,
+    DIALOGUES.findIndex((d) => d.id === selectedDialogueId)
+  );
+  const currentDialogue = DIALOGUES[currentIdx] || DIALOGUES[0];
 
-  const handlePlayAllSequential = () => {
-    if (activeSequentialTurnIdx !== null) {
+  const referencedVocab = currentDialogue.vocabIds
+    ? HSK1_VOCABULARY.filter((v) => currentDialogue.vocabIds!.includes(v.id))
+    : [];
+
+  const handleSelectDialogue = (id: string) => {
+    isSequenceActiveRef.current = false;
+    audioService.stop();
+    setActiveSequentialTurnIdx(null);
+    setSelectedDialogueId(id);
+  };
+
+  const handlePlayAllSequential = (speed: AudioSpeed) => {
+    if (activeSequentialTurnIdx !== null && activeSequentialSpeed === speed) {
+      isSequenceActiveRef.current = false;
       audioService.stop();
       setActiveSequentialTurnIdx(null);
       return;
     }
     const texts = currentDialogue.turns.map((t) => t.hanzi);
-    audioService.speakSequence(
-      texts,
-      progress.preferences.audioSpeed,
-      (idx) => {
-        setActiveSequentialTurnIdx(idx);
+    isSequenceActiveRef.current = true;
+    setActiveSequentialSpeed(speed);
+    audioService.speakSequence(texts, speed, (idx) => {
+      if (idx === null) {
+        isSequenceActiveRef.current = false;
       }
-    );
+      setActiveSequentialTurnIdx(idx);
+    });
   };
 
   const hanziSizeClass =
@@ -85,37 +109,68 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
 
   return (
     <div className="space-y-8">
-      {/* Header & Dialogue Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-[28px] sm:text-[32px] font-bold text-stone-900 dark:text-slate-100 leading-tight">
-            Hội thoại giao tiếp thực tế
-          </h1>
-          <p className="text-[15px] sm:text-base text-stone-600 dark:text-slate-300">
-            Nghe từng câu hoặc phát tuần tự toàn bộ cuộc trò chuyện, bật/tắt Pinyin & dịch nghĩa để luyện phản xạ nghe hiểu.
-          </p>
+      {/* Header & Dialogue Selector (20 Scenarios) */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-[28px] sm:text-[32px] font-bold text-stone-900 dark:text-slate-100 leading-tight">
+              Hội thoại giao tiếp thực tế ({DIALOGUES.length} tình huống)
+            </h1>
+            <p className="text-[15px] sm:text-base text-stone-600 dark:text-slate-300">
+              Nghe từng câu hoặc phát tuần tự cả đoạn hội thoại ở tốc độ thường / chậm, bật tắt Pinyin và dịch nghĩa để luyện phản xạ nghe hiểu HSK 1.
+            </p>
+          </div>
         </div>
 
-        {/* Dialogue selector tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-stone-200/70 dark:bg-slate-800 rounded-xl shrink-0">
-          {DIALOGUES.map((dlg, idx) => (
-            <button
-              key={dlg.id}
-              type="button"
-              onClick={() => {
-                audioService.stop();
-                setActiveSequentialTurnIdx(null);
-                setSelectedDialogueId(dlg.id);
-              }}
-              className={`px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                currentDialogue.id === dlg.id
-                  ? 'bg-white dark:bg-[#131F2E] text-[#059669] dark:text-emerald-400 shadow-xs'
-                  : 'text-stone-700 dark:text-slate-300 hover:text-stone-900'
-              }`}
+        {/* Clean Scenario Selector Bar */}
+        <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-4 flex flex-col sm:flex-row sm:items-center gap-3 shadow-2xs">
+          <div className="flex-1">
+            <label htmlFor="dialogue-select" className="sr-only">
+              Chọn tình huống hội thoại HSK 1
+            </label>
+            <select
+              id="dialogue-select"
+              value={currentDialogue.id}
+              onChange={(e) => handleSelectDialogue(e.target.value)}
+              className="w-full px-3.5 py-2.5 min-h-[42px] text-sm font-medium rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
             >
-              Tình huống {idx + 1}
+              {DIALOGUES.map((dlg, idx) => (
+                <option key={dlg.id} value={dlg.id}>
+                  {idx + 1}/{DIALOGUES.length} · {dlg.titleVi}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                handleSelectDialogue(
+                  DIALOGUES[currentIdx > 0 ? currentIdx - 1 : DIALOGUES.length - 1].id
+                )
+              }
+              className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Bài trước</span>
             </button>
-          ))}
+            <span className="text-xs font-semibold text-stone-500 dark:text-slate-400 tabular-nums px-1">
+              {currentIdx + 1} / {DIALOGUES.length}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                handleSelectDialogue(
+                  DIALOGUES[currentIdx < DIALOGUES.length - 1 ? currentIdx + 1 : 0].id
+                )
+              }
+              className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              <span>Bài tiếp</span>
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -133,25 +188,44 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Sequential Play Button */}
+            {/* Sequential Play Buttons (Normal + Slow) */}
             {audioStatus.canPlayMandarin ? (
-              <button
-                type="button"
-                onClick={handlePlayAllSequential}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap"
-              >
-                {activeSequentialTurnIdx !== null ? (
-                  <>
-                    <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                    <span>Dừng phát hội thoại</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                    <span>Nghe tuần tự cả bài</span>
-                  </>
-                )}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handlePlayAllSequential('normal')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap"
+                >
+                  {activeSequentialTurnIdx !== null && activeSequentialSpeed === 'normal' ? (
+                    <>
+                      <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                      <span>Dừng phát</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                      <span>Nghe cả bài (1.0x)</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePlayAllSequential('slow')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl transition-colors whitespace-nowrap"
+                >
+                  {activeSequentialTurnIdx !== null && activeSequentialSpeed === 'slow' ? (
+                    <>
+                      <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                      <span>Dừng (chậm)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Nghe chậm (0.75x)</span>
+                    </>
+                  )}
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -271,6 +345,64 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
             );
           })}
         </div>
+
+        {/* Vocabulary & Supplementary Terms Reference */}
+        {(referencedVocab.length > 0 ||
+          (currentDialogue.supplementaryTerms &&
+            currentDialogue.supplementaryTerms.length > 0)) && (
+          <div className="pt-5 border-t border-stone-100 dark:border-slate-800 space-y-4">
+            {referencedVocab.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+                  Từ vựng HSK 1 xuất hiện trong hội thoại ({referencedVocab.length} từ):
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {referencedVocab.map((v) => (
+                    <div
+                      key={v.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-900/60 text-xs"
+                    >
+                      <span className="font-hanzi font-bold text-stone-900 dark:text-slate-100">
+                        {v.hanzi}
+                      </span>
+                      <InteractivePinyin
+                        target={getVocabPronunciationTarget(v)}
+                        speed={progress.preferences.audioSpeed}
+                        showIcon={progress.preferences.showPronunciationIcons !== false}
+                        compact={true}
+                        className="text-xs font-semibold"
+                      />
+                      <span className="text-stone-600 dark:text-slate-400">
+                        — {v.meaningVi}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {currentDialogue.supplementaryTerms &&
+              currentDialogue.supplementaryTerms.length > 0 && (
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    Từ giao tiếp bổ trợ (ngoài danh sách 150 từ chính thức HSK 1):
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {currentDialogue.supplementaryTerms.map((term, tIdx) => (
+                      <span
+                        key={tIdx}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/30 text-xs text-amber-950 dark:text-amber-200"
+                      >
+                        <strong className="font-hanzi">{term.hanzi}</strong>
+                        <span className="font-mono">{term.pinyin}</span>
+                        <span>— {term.meaningVi}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+          </div>
+        )}
       </section>
 
       {/* Comprehension Questions & Role-Play Prompts */}

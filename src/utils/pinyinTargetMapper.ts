@@ -181,6 +181,90 @@ export const CURRICULUM_LEXICON: Record<string, LexiconEntry> = {
   八: { hanzi: '八', pinyin: 'bā', meaningVi: 'Số 8' },
   九: { hanzi: '九', pinyin: 'jiǔ', meaningVi: 'Số 9' },
   十: { hanzi: '十', pinyin: 'shí', meaningVi: 'Số 10' },
+  // Phase 02 Expanded Compounds, Time, Place & Supplementary Dialogue Terms
+  越南: { hanzi: '越南', pinyin: 'Yuènán', meaningVi: 'Việt Nam' },
+  国: { hanzi: '国', pinyin: 'guó', meaningVi: 'Nước, quốc gia' },
+  李明: { hanzi: '李明', pinyin: 'Lǐ Míng', meaningVi: 'Lý Minh (tên riêng)' },
+  张: { hanzi: '张', pinyin: 'Zhāng', meaningVi: 'Họ Trương' },
+  王: { hanzi: '王', pinyin: 'Wáng', meaningVi: 'Họ Vương' },
+  李: { hanzi: '李', pinyin: 'Lǐ', meaningVi: 'Họ Lý' },
+  两: { hanzi: '两', pinyin: 'liǎng', meaningVi: 'Hai (dùng trước lượng từ/giờ)' },
+  两点: { hanzi: '两点', pinyin: 'liǎng diǎn', meaningVi: '2 giờ' },
+  今年: { hanzi: '今年', pinyin: 'jīnnián', meaningVi: 'Năm nay' },
+  以后: { hanzi: '以后', pinyin: 'yǐhòu', meaningVi: 'Sau này, sau khi' },
+  然后: { hanzi: '然后', pinyin: 'ránhòu', meaningVi: 'Sau đó' },
+  当然: { hanzi: '当然', pinyin: 'dāngrán', meaningVi: 'Tất nhiên' },
+  而且: { hanzi: '而且', pinyin: 'érqiě', meaningVi: 'Hơn nữa, mà còn' },
+  欢迎: { hanzi: '欢迎', pinyin: 'huānyíng', meaningVi: 'Hoan nghênh, chào đón' },
+  回来: { hanzi: '回来', pinyin: 'huílái', meaningVi: 'Quay về' },
+  机场: { hanzi: '机场', pinyin: 'jīchǎng', meaningVi: 'Sân bay' },
+  近: { hanzi: '近', pinyin: 'jìn', meaningVi: 'Gần' },
+  给: { hanzi: '给', pinyin: 'gěi', meaningVi: 'Cho, đưa cho' },
+  好吃: { hanzi: '好吃', pinyin: 'hǎochī', meaningVi: 'Ngon' },
+  好看: { hanzi: '好看', pinyin: 'hǎokàn', meaningVi: 'Đẹp mắt' },
+  可爱: { hanzi: '可爱', pinyin: 'kě’ài', meaningVi: 'Đáng yêu' },
+  件: { hanzi: '件', pinyin: 'jiàn', meaningVi: 'Chiếc, bộ (quần áo)' },
+  只: { hanzi: '只', pinyin: 'zhǐ', meaningVi: 'Chỉ / con (động vật)' },
+  台: { hanzi: '台', pinyin: 'tái', meaningVi: 'Chiếc (máy tính, thiết bị)' },
+  啊: { hanzi: '啊', pinyin: 'a', meaningVi: 'À, nhé (trợ từ ngữ khí)' },
+  儿: { hanzi: '儿', pinyin: 'ér', meaningVi: 'Âm cuốn lưỡi (-r)' },
+  这儿: { hanzi: '这儿', pinyin: 'zhèr', meaningVi: 'Ở đây' },
+  那儿: { hanzi: '那儿', pinyin: 'nàr', meaningVi: 'Ở kia' },
+  这个: { hanzi: '这个', pinyin: 'zhège', meaningVi: 'Cái này' },
+  那个: { hanzi: '那个', pinyin: 'nàge', meaningVi: 'Cái kia' },
+  一个: { hanzi: '一个', pinyin: 'yí gè', spokenPinyin: 'yí gè', meaningVi: 'Một cái / một người' },
+  一杯: { hanzi: '一杯', pinyin: 'yì bēi', spokenPinyin: 'yì bēi', meaningVi: 'Một cốc' },
+  一些: { hanzi: '一些', pinyin: 'yìxiē', spokenPinyin: 'yìxiē', meaningVi: 'Một ít, một vài' },
+  很多: { hanzi: '很多', pinyin: 'hěn duō', meaningVi: 'Rất nhiều' },
+  你的: { hanzi: '你的', pinyin: 'nǐ de', meaningVi: 'Của bạn' },
+  她的: { hanzi: '她的', pinyin: 'tā de', meaningVi: 'Của cô ấy' },
+  他的: { hanzi: '他的', pinyin: 'tā de', meaningVi: 'Của anh ấy' },
+  我爸爸: { hanzi: '我爸爸', pinyin: 'wǒ bàba', meaningVi: 'Bố tôi' },
+  我朋友: { hanzi: '我朋友', pinyin: 'wǒ péngyou', meaningVi: 'Bạn tôi' },
+  我家: { hanzi: '我家', pinyin: 'wǒ jiā', meaningVi: 'Nhà tôi' },
+  我的同学: { hanzi: '我的同学', pinyin: 'wǒ de tóngxué', meaningVi: 'Bạn học của tôi' },
+  汉语书: { hanzi: '汉语书', pinyin: 'Hànyǔ shū', meaningVi: 'Sách tiếng Trung' },
+  中国菜: { hanzi: '中国菜', pinyin: 'Zhōngguó cài', meaningVi: 'Món ăn Trung Quốc' },
+  汉字: { hanzi: '汉字', pinyin: 'Hànzì', meaningVi: 'Chữ Hán' },
+  吃饭: { hanzi: '吃饭', pinyin: 'chīfàn', meaningVi: 'Ăn cơm' },
+  热茶: { hanzi: '热茶', pinyin: 'rè chá', meaningVi: 'Trà nóng' },
+  热水: { hanzi: '热水', pinyin: 'rè shuǐ', meaningVi: 'Nước nóng' },
+  小猫: { hanzi: '小猫', pinyin: 'xiǎo māo', meaningVi: 'Mèo nhỏ' },
+  小狗: { hanzi: '小狗', pinyin: 'xiǎo gǒu', meaningVi: 'Chó nhỏ' },
+  大苹果: { hanzi: '大苹果', pinyin: 'dà píngguǒ', meaningVi: 'Quả táo lớn' },
+  这个苹果: { hanzi: '这个苹果', pinyin: 'zhège píngguǒ', meaningVi: 'Quả táo này' },
+  那个苹果: { hanzi: '那个苹果', pinyin: 'nàge píngguǒ', meaningVi: 'Quả táo kia' },
+  桌子上: { hanzi: '桌子上', pinyin: 'zhuōzi shàng', meaningVi: 'Trên bàn' },
+  椅子上: { hanzi: '椅子上', pinyin: 'yǐzi shàng', meaningVi: 'Trên ghế' },
+  上面: { hanzi: '上面', pinyin: 'shàngmian', meaningVi: 'Bên trên' },
+  下面: { hanzi: '下面', pinyin: 'xiàmian', meaningVi: 'Bên dưới' },
+  买了: { hanzi: '买了', pinyin: 'mǎi le', meaningVi: 'Đã mua' },
+  今天中午: { hanzi: '今天中午', pinyin: 'jīntiān zhōngwǔ', meaningVi: 'Trưa hôm nay' },
+  今天下雨: { hanzi: '今天下雨', pinyin: 'jīntiān xià yǔ', meaningVi: 'Hôm nay trời mưa' },
+  现在不下雨: { hanzi: '现在不下雨', pinyin: 'xiànzài bú xià yǔ', spokenPinyin: 'xiànzài bú xià yǔ', meaningVi: 'Bây giờ không mưa' },
+  会说汉语: { hanzi: '会说汉语', pinyin: 'huì shuō Hànyǔ', meaningVi: 'Biết nói tiếng Trung' },
+  很喜欢: { hanzi: '很喜欢', pinyin: 'hěn xǐhuan', meaningVi: 'Rất thích' },
+  喝茶: { hanzi: '喝茶', pinyin: 'hē chá', meaningVi: 'Uống trà' },
+  去商店: { hanzi: '去商店', pinyin: 'qù shāngdiàn', meaningVi: 'Đi cửa hàng' },
+  他是: { hanzi: '他是', pinyin: 'tā shì', meaningVi: 'Anh ấy là' },
+  九月: { hanzi: '九月', pinyin: 'jiǔ yuè', meaningVi: 'Tháng 9' },
+  八号: { hanzi: '八号', pinyin: 'bā hào', meaningVi: 'Ngày 8' },
+  八点: { hanzi: '八点', pinyin: 'bā diǎn', meaningVi: '8 giờ' },
+  十二点: { hanzi: '十二点', pinyin: 'shí’èr diǎn', meaningVi: '12 giờ' },
+  十一点: { hanzi: '十一点', pinyin: 'shíyī diǎn', meaningVi: '11 giờ' },
+  五点: { hanzi: '五点', pinyin: 'wǔ diǎn', meaningVi: '5 giờ' },
+  几点: { hanzi: '几点', pinyin: 'jǐ diǎn', meaningVi: 'Mấy giờ' },
+  十分: { hanzi: '十分', pinyin: 'shí fēn', meaningVi: '10 phút' },
+  十五: { hanzi: '十五', pinyin: 'shíwǔ', meaningVi: '15' },
+  二十: { hanzi: '二十', pinyin: 'èrshí', meaningVi: '20' },
+  九十: { hanzi: '九十', pinyin: 'jiǔshí', meaningVi: '90' },
+  星期二: { hanzi: '星期二', pinyin: 'xīngqī’èr', meaningVi: 'Thứ Ba' },
+  星期三: { hanzi: '星期三', pinyin: 'xīngqīsān', meaningVi: 'Thứ Tư' },
+  星期五: { hanzi: '星期五', pinyin: 'xīngqīwǔ', meaningVi: 'Thứ Sáu' },
+  四个: { hanzi: '四个', pinyin: 'sì gè', meaningVi: '4 quả / 4 cái' },
+  歌: { hanzi: '歌', pinyin: 'gē', meaningVi: 'Bài hát' },
+  没: { hanzi: '没', pinyin: 'méi', meaningVi: 'Không / chưa' },
+  没看见: { hanzi: '没看见', pinyin: 'méi kànjiàn', meaningVi: 'Chưa / không nhìn thấy' },
 };
 
 // Seed vocabulary items automatically into CURRICULUM_LEXICON
@@ -189,6 +273,7 @@ for (const item of HSK1_VOCABULARY) {
     CURRICULUM_LEXICON[item.hanzi] = {
       hanzi: item.hanzi,
       pinyin: item.pinyin,
+      spokenPinyin: item.spokenPinyin,
       meaningVi: item.meaningVi,
     };
   }
@@ -212,6 +297,7 @@ export function getVocabPronunciationTarget(
     id: `vocab-target-${vocab.id}`,
     displayText: vocab.pinyin,
     pinyin: vocab.pinyin,
+    spokenPinyin: vocab.spokenPinyin,
     hanzi: vocab.hanzi,
     meaningVi: vocab.meaningVi,
     audioType: 'word',
@@ -390,6 +476,104 @@ const DIALOGUE_TURN_SEGMENTS: Record<
   ],
 };
 
+/**
+ * Deterministically segments a Hanzi sentence using longest-match against CURRICULUM_LEXICON
+ * so every dialogue turn & role-play prompt in ConversationsView provides clickable word-level
+ * interactive Pinyin with authentic zh-CN Hanzi audio targets.
+ */
+function segmentHanziWithLexicon(
+  prefixId: string,
+  hanziText: string,
+  fallbackPinyin: string,
+  fallbackMeaning: string
+): PronunciationTarget[] {
+  const results: PronunciationTarget[] = [];
+  const text = hanziText.trim();
+  let i = 0;
+  let segIdx = 0;
+
+  while (i < text.length) {
+    const ch = text[i];
+    // Skip pure punctuation / whitespace and attach trailing punctuation to previous displayText
+    if (!/[\u4e00-\u9fff]/.test(ch)) {
+      if (results.length > 0 && /[，。？！、：；""''“”‘’,.?!]/.test(ch)) {
+        const mappedPunct =
+          ch === '，'
+            ? ','
+            : ch === '。'
+            ? '.'
+            : ch === '？'
+            ? '?'
+            : ch === '！'
+            ? '!'
+            : ch === '、'
+            ? ','
+            : ch === '：'
+            ? ':'
+            : ch;
+        results[results.length - 1] = {
+          ...results[results.length - 1],
+          displayText: `${results[results.length - 1].displayText}${mappedPunct}`,
+        };
+      }
+      i += 1;
+      continue;
+    }
+
+    let matched: LexiconEntry | null = null;
+    let matchLen = 0;
+    const maxLen = Math.min(5, text.length - i);
+    for (let len = maxLen; len >= 1; len -= 1) {
+      const slice = text.slice(i, i + len);
+      if (CURRICULUM_LEXICON[slice]) {
+        matched = CURRICULUM_LEXICON[slice];
+        matchLen = len;
+        break;
+      }
+    }
+
+    if (matched) {
+      results.push({
+        id: `${prefixId}-${segIdx}`,
+        displayText: matched.spokenPinyin || matched.pinyin,
+        pinyin: matched.pinyin,
+        spokenPinyin: matched.spokenPinyin,
+        hanzi: matched.hanzi,
+        meaningVi: matched.meaningVi,
+        audioType: matched.hanzi.length === 1 ? 'syllable' : 'word',
+      });
+      i += matchLen;
+      segIdx += 1;
+    } else {
+      // Fallback: keep valid Hanzi character so TTS still speaks authentic Chinese
+      results.push({
+        id: `${prefixId}-${segIdx}`,
+        displayText: ch,
+        pinyin: ch,
+        hanzi: ch,
+        audioType: 'syllable',
+      });
+      i += 1;
+      segIdx += 1;
+    }
+  }
+
+  if (results.length === 0) {
+    return [
+      {
+        id: `${prefixId}-full`,
+        displayText: fallbackPinyin,
+        pinyin: fallbackPinyin,
+        hanzi: hanziText,
+        meaningVi: fallbackMeaning,
+        audioType: 'sentence',
+      },
+    ];
+  }
+
+  return results;
+}
+
 export function getDialogueTurnSegments(
   turn: DialogueTurn
 ): PronunciationTarget[] {
@@ -408,17 +592,12 @@ export function getDialogueTurnSegments(
       audioType: 'word',
     }));
   }
-  return [
-    {
-      id: `dlg-turn-full-${turn.id}`,
-      displayText: turn.contextualPinyin || turn.pinyin,
-      pinyin: turn.pinyin,
-      spokenPinyin: turn.contextualPinyin,
-      hanzi: turn.hanzi,
-      meaningVi: turn.meaningVi,
-      audioType: 'sentence',
-    },
-  ];
+  return segmentHanziWithLexicon(
+    `dlg-seg-${turn.id}`,
+    turn.hanzi,
+    turn.contextualPinyin || turn.pinyin,
+    turn.meaningVi
+  );
 }
 
 const ROLEPLAY_SEGMENTS: Record<
@@ -466,16 +645,12 @@ export function getRolePlayPromptSegments(
       audioType: 'word',
     }));
   }
-  return [
-    {
-      id: `rp-full-${prompt.id}`,
-      displayText: prompt.suggestedPinyin,
-      pinyin: prompt.suggestedPinyin,
-      hanzi: prompt.suggestedHanzi,
-      meaningVi: prompt.targetVi,
-      audioType: 'sentence',
-    },
-  ];
+  return segmentHanziWithLexicon(
+    `rp-seg-${prompt.id}`,
+    prompt.suggestedHanzi,
+    prompt.suggestedPinyin,
+    prompt.targetVi
+  );
 }
 
 /**
@@ -589,6 +764,10 @@ const RADICAL_SAMPLE_HANZI: Record<string, string> = {
   'rad-mouth': '口',
   'rad-speech': '言',
   'comp-phonetic-ma': '马',
+  'rad-wood': '木',
+  'rad-sun': '日',
+  'rad-heart': '心',
+  'comp-phonetic-men': '门',
 };
 
 export function getHanziComponentTargets(item: HanziComponentItem): {

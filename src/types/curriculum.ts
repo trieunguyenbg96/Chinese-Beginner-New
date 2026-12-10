@@ -8,6 +8,7 @@ export type NavigationTab =
   | 'review'
   | 'sentences'
   | 'conversations'
+  | 'assessments'
   | 'hanzi'
   | 'settings';
 
@@ -17,7 +18,7 @@ export interface Level {
   titleVi: string;
   subtitleVi: string;
   targetWordsCumulative: number;
-  status: 'starter' | 'in_development';
+  status: 'starter' | 'complete' | 'in_development';
   descriptionVi: string;
   outlineTopicsVi: string[];
 }
@@ -104,6 +105,9 @@ export interface Lesson {
   sections: LessonSection[];
   vocabIds: string[];
   exerciseIds: string[];
+  commonMistakesVi?: string[];
+  summaryVi?: string;
+  completionCriteriaVi?: string;
 }
 
 export interface VocabExample {
@@ -131,12 +135,16 @@ export interface VocabularyItem {
   topic: string;
   hanzi: string;
   pinyin: string;
+  spokenPinyin?: string;
+  pinyinSearchable?: string;
   meaningVi: string;
   partOfSpeech: string;
   examples: VocabExample[];
   wordFormation?: WordFormationNote;
+  usageNoteVi?: string;
   audioAsset?: string;
   isOfficialHsk1?: boolean;
+  lessonId?: string;
 }
 
 export interface PinyinItem {
@@ -217,6 +225,9 @@ export interface Dialogue {
   turns: DialogueTurn[];
   questions: ComprehensionQuestion[];
   rolePlayPrompts: RolePlayPrompt[];
+  lessonId?: string;
+  vocabIds?: string[];
+  supplementaryTerms?: { hanzi: string; pinyin: string; meaningVi: string }[];
 }
 
 export type ExerciseType =
@@ -226,7 +237,8 @@ export type ExerciseType =
   | 'listening_meaning'
   | 'tone_sandhi'
   | 'minimal_pair'
-  | 'tone_identification';
+  | 'tone_identification'
+  | 'grammar_choice';
 
 export interface Exercise {
   id: string;
@@ -281,8 +293,10 @@ export interface ReviewState {
 
 export type MasteryStatus = 'unseen' | 'learned' | 'mastered';
 
+export type AudioSpeed = 'normal' | 'slow';
+
 export interface UserPreferences {
-  audioSpeed: 'normal' | 'slow';
+  audioSpeed: AudioSpeed;
   dailyGoalXp: number;
   showPinyinDefault: boolean;
   showTranslationDefault: boolean;
@@ -293,6 +307,53 @@ export interface UserPreferences {
   autoplayNewVocab?: boolean;
   browserManagedTtsConfirmed?: boolean;
   serverTtsEndpoint?: string | null;
+}
+
+export type AssessmentQuestionCategory =
+  | 'listening'
+  | 'vocabulary'
+  | 'pinyin'
+  | 'reading'
+  | 'grammar'
+  | 'sentence_construction';
+
+export interface AssessmentQuestion {
+  id: string;
+  category: AssessmentQuestionCategory;
+  promptVi: string;
+  hanziContext?: string;
+  pinyinContext?: string;
+  audioText?: string;
+  options?: string[];
+  tokens?: string[];
+  acceptedAnswers: string[];
+  explanationVi: string;
+  relatedVocabIds: string[];
+  recommendedLessonId?: string;
+}
+
+export interface PracticeAssessment {
+  id: string;
+  level?: LevelId;
+  order?: number;
+  titleVi: string;
+  subtitleVi: string;
+  descriptionVi: string;
+  scopeVi?: string;
+  estimatedMinutes: number;
+  passScorePercent: number;
+  disclaimerVi: string;
+  questions: AssessmentQuestion[];
+}
+
+export interface AssessmentRecord {
+  assessmentId: string;
+  attempts: number;
+  bestScorePercent: number;
+  lastScorePercent: number;
+  passed: boolean;
+  lastCompletedIso: string;
+  weakVocabIds: string[];
 }
 
 export interface UserProgress {
@@ -306,5 +367,6 @@ export interface UserProgress {
   lastActiveLessonId: string;
   preferences: UserPreferences;
   migratedFromVersion?: number;
+  assessmentRecords?: Record<string, AssessmentRecord>;
 }
 

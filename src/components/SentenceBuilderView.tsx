@@ -12,12 +12,15 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { SENTENCE_EXERCISES } from '../data/exercisesAndDialoguesData';
+import { HSK1_COMPLETE_LESSONS } from '../data/hsk1LessonsData';
 import { AudioTriggerButton } from './AudioTriggerButton';
 import { InteractivePinyin } from './InteractivePinyin';
 import { audioService } from '../services/audioService';
 import { getSentenceTokenTarget } from '../utils/pinyinTargetMapper';
 import { UserProgress } from '../types/curriculum';
 import { isSentenceAnswerValid } from '../utils/pinyinUtils';
+
+const EXERCISES_PER_PAGE = 15;
 
 interface SentenceBuilderViewProps {
   progress: UserProgress;
@@ -34,11 +37,42 @@ export const SentenceBuilderView: React.FC<SentenceBuilderViewProps> = ({
   progress,
   onAwardActivityXp,
 }) => {
+  const [lessonFilter, setLessonFilter] = useState<string>('all');
+  const [completionFilter, setCompletionFilter] = useState<'all' | 'todo' | 'done'>('all');
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [page, setPage] = useState(0);
   const [showTokenPinyin, setShowTokenPinyin] = useState<boolean>(
     progress.preferences.showPinyinDefault
   );
-  const currentExercise = SENTENCE_EXERCISES[currentIndex];
+
+  const filteredExercises = useMemo(() => {
+    return SENTENCE_EXERCISES.filter((ex) => {
+      if (lessonFilter !== 'all' && ex.lessonId !== lessonFilter) return false;
+      const isDone = progress.completedActivityIds.includes(
+        `sentence_builder:${ex.id}`
+      );
+      if (completionFilter === 'todo' && isDone) return false;
+      if (completionFilter === 'done' && !isDone) return false;
+      return true;
+    });
+  }, [lessonFilter, completionFilter, progress.completedActivityIds]);
+
+  const safeIndex =
+    filteredExercises.length > 0
+      ? Math.min(currentIndex, filteredExercises.length - 1)
+      : 0;
+  const currentExercise = filteredExercises[safeIndex] || SENTENCE_EXERCISES[0];
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredExercises.length / EXERCISES_PER_PAGE)
+  );
+  const safePage = Math.min(page, totalPages - 1);
+  const pageStart = safePage * EXERCISES_PER_PAGE;
+  const pageExercises = filteredExercises.slice(
+    pageStart,
+    pageStart + EXERCISES_PER_PAGE
+  );
 
   const showIcons = progress.preferences.showPronunciationIcons !== false;
   const audioSpeed = progress.preferences.audioSpeed;
@@ -72,6 +106,7 @@ export const SentenceBuilderView: React.FC<SentenceBuilderViewProps> = ({
 
   const loadExerciseAtIndex = (index: number) => {
     setCurrentIndex(index);
+    setPage(Math.floor(index / EXERCISES_PER_PAGE));
     setSelectedTokens([]);
     setHistory([]);
     setCheckedState('idle');
@@ -181,38 +216,132 @@ export const SentenceBuilderView: React.FC<SentenceBuilderViewProps> = ({
         </div>
       </div>
 
-      {/* Exercise Selector Strip */}
-      <div className="flex flex-wrap items-center gap-2">
-        {SENTENCE_EXERCISES.map((ex, idx) => {
-          const isDone = progress.completedActivityIds.includes(
-            `sentence_builder:${ex.id}`
-          );
-          const isCurrent = idx === currentIndex;
-          return (
-            <button
-              key={ex.id}
-              type="button"
-              onClick={() => loadExerciseAtIndex(idx)}
-              className={`px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-xl border transition-colors tabular-nums ${
-                isCurrent
-                  ? 'bg-[#059669] text-white border-[#059669]'
-                  : isDone
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-[#059669] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                  : 'bg-white dark:bg-[#131F2E] text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-800 hover:bg-stone-100'
-              }`}
+      {/* Filters & Paginated Exercise Selector */}
+      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-4 sm:p-5 space-y-4 shadow-2xs">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-7">
+            <label htmlFor="sb-lesson-filter" className="sr-only">
+              Lọc theo bài học HSK 1
+            </label>
+            <select
+              id="sb-lesson-filter"
+              value={lessonFilter}
+              onChange={(e) => {
+                setLessonFilter(e.target.value);
+                setCurrentIndex(0);
+                setPage(0);
+                setSelectedTokens([]);
+                setHistory([]);
+                setCheckedState('idle');
+              }}
+              className="w-full px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
             >
-              Câu {idx + 1} {isDone ? '✓' : ''}
-            </button>
-          );
-        })}
-      </div>
+              <option value="all">
+                Tất cả bài học HSK 1 ({SENTENCE_EXERCISES.length} câu)
+              </option>
+              {HSK1_COMPLETE_LESSONS.map((les) => {
+                const count = SENTENCE_EXERCISES.filter(
+                  (e) => e.lessonId === les.id
+                ).length;
+                return (
+                  <option key={les.id} value={les.id}>
+                    {les.titleVi} ({count} câu)
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div className="sm:col-span-5">
+            <label htmlFor="sb-status-filter" className="sr-only">
+              Lọc theo trạng thái hoàn thành
+            </label>
+            <select
+              id="sb-status-filter"
+              value={completionFilter}
+              onChange={(e) => {
+                setCompletionFilter(e.target.value as 'all' | 'todo' | 'done');
+                setCurrentIndex(0);
+                setPage(0);
+                setSelectedTokens([]);
+                setHistory([]);
+                setCheckedState('idle');
+              }}
+              className="w-full px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+            >
+              <option value="all">Tất cả trạng thái ({SENTENCE_EXERCISES.length})</option>
+              <option value="todo">Chưa hoàn thành ({SENTENCE_EXERCISES.length - completedCount})</option>
+              <option value="done">Đã hoàn thành ({completedCount})</option>
+            </select>
+          </div>
+        </div>
+
+        {filteredExercises.length > 0 ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {pageExercises.map((ex, pIdx) => {
+                const absIdx = pageStart + pIdx;
+                const isDone = progress.completedActivityIds.includes(
+                  `sentence_builder:${ex.id}`
+                );
+                const isCurrent = absIdx === safeIndex;
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    onClick={() => loadExerciseAtIndex(absIdx)}
+                    className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border transition-colors tabular-nums ${
+                      isCurrent
+                        ? 'bg-[#059669] text-white border-[#059669]'
+                        : isDone
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-[#059669] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                        : 'bg-white dark:bg-[#131F2E] text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-800 hover:bg-stone-100'
+                    }`}
+                  >
+                    Câu {absIdx + 1} {isDone ? '✓' : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between pt-2 border-t border-stone-100 dark:border-slate-800 text-xs text-stone-500 dark:text-slate-400">
+                <span>
+                  Trang <strong className="text-stone-900 dark:text-slate-100">{safePage + 1}</strong> / {totalPages} ({filteredExercises.length} bài tập khớp bộ lọc)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage === 0}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-stone-50"
+                  >
+                    Trang trước
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages - 1}
+                    onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                    className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-stone-50"
+                  >
+                    Trang sau
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-xs sm:text-sm text-stone-500 dark:text-slate-400 py-2">
+            Không có bài tập nào khớp bộ lọc hiện tại. Hãy chọn "Tất cả trạng thái" để xem lại toàn bộ câu.
+          </div>
+        )}
+      </section>
 
       {/* Main Interactive Sentence Builder Stage */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 sm:p-8 space-y-6 shadow-2xs">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-stone-100 dark:border-slate-800">
           <div className="space-y-1">
             <div className="text-xs sm:text-sm text-stone-500 dark:text-slate-400">
-              Bài tập {currentIndex + 1} / {SENTENCE_EXERCISES.length} · Mẫu câu:{' '}
+              Bài tập {safeIndex + 1} / {Math.max(1, filteredExercises.length)} · Mẫu câu:{' '}
               {currentExercise.grammarPatternVi}
             </div>
             <h2 className="text-[20px] sm:text-[24px] font-bold text-stone-900 dark:text-slate-100">
@@ -413,28 +542,30 @@ export const SentenceBuilderView: React.FC<SentenceBuilderViewProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={filteredExercises.length <= 1}
               onClick={() =>
                 loadExerciseAtIndex(
-                  currentIndex > 0
-                    ? currentIndex - 1
-                    : SENTENCE_EXERCISES.length - 1
+                  safeIndex > 0
+                    ? safeIndex - 1
+                    : filteredExercises.length - 1
                 )
               }
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg hover:bg-stone-50"
+              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg hover:bg-stone-50 disabled:opacity-40"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Câu trước</span>
             </button>
             <button
               type="button"
+              disabled={filteredExercises.length <= 1}
               onClick={() =>
                 loadExerciseAtIndex(
-                  currentIndex < SENTENCE_EXERCISES.length - 1
-                    ? currentIndex + 1
+                  safeIndex < filteredExercises.length - 1
+                    ? safeIndex + 1
                     : 0
                 )
               }
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg hover:bg-stone-50"
+              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 rounded-lg hover:bg-stone-50 disabled:opacity-40"
             >
               <span>Câu tiếp</span>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />

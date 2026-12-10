@@ -43,7 +43,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 }) => {
   const [selectedLevelFilter, setSelectedLevelFilter] = useState<LevelId | 'all'>('all');
   const [practiceAnswers, setPracticeAnswers] = useState<Record<string, string>>({});
-  const [practiceTokenAnswers, setPracticeTokenAnswers] = useState<Record<string, string[]>>({});
+  const [practiceTokenAnswers, setPracticeTokenAnswers] = useState<Record<string, number[]>>({});
   const [practiceChecked, setPracticeChecked] = useState<Record<string, boolean>>({});
   const [completionFeedback, setCompletionFeedback] = useState<string | null>(null);
   const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(
@@ -53,6 +53,13 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   useEffect(() => {
     return audioService.subscribe(setAudioStatus);
   }, []);
+
+  useEffect(() => {
+    setPracticeAnswers({});
+    setPracticeTokenAnswers({});
+    setPracticeChecked({});
+    setCompletionFeedback(null);
+  }, [selectedLessonId]);
 
   const activeLesson: Lesson | undefined = selectedLessonId
     ? CURRICULUM_LESSONS.find((l) => l.id === selectedLessonId)
@@ -267,6 +274,11 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                           className="text-sm font-semibold"
                         />
                       </div>
+                      {v.spokenPinyin && v.spokenPinyin !== v.pinyin && (
+                        <div className="text-[11px] font-medium text-red-700 dark:text-red-400">
+                          Đọc biến điệu: {v.spokenPinyin}
+                        </div>
+                      )}
                     </div>
                     <AudioTriggerButton
                       text={v.hanzi}
@@ -281,10 +293,52 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                   </div>
                   <div className="text-xs text-stone-500 dark:text-slate-400">
                     {v.partOfSpeech} · {v.topic}
+                    {v.isOfficialHsk1 === false && (
+                      <span className="text-amber-700 dark:text-amber-400 font-medium">
+                        {' '}· Từ bổ trợ
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
+          </section>
+        )}
+
+        {/* Common Vietnamese Learner Mistakes & Summary */}
+        {((activeLesson.commonMistakesVi && activeLesson.commonMistakesVi.length > 0) ||
+          activeLesson.summaryVi) && (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {activeLesson.commonMistakesVi && activeLesson.commonMistakesVi.length > 0 && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/30 p-5 space-y-2.5">
+                <h2 className="text-sm font-bold text-amber-950 dark:text-amber-200">
+                  Lỗi sai thường gặp của người Việt
+                </h2>
+                <ul className="space-y-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200/90 leading-relaxed">
+                  {activeLesson.commonMistakesVi.map((mistake, mIdx) => (
+                    <li key={mIdx} className="flex items-start gap-2">
+                      <span className="font-bold">!</span>
+                      <span>{mistake}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {activeLesson.summaryVi && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/50 dark:bg-emerald-950/30 p-5 space-y-2.5">
+                <h2 className="text-sm font-bold text-emerald-950 dark:text-emerald-200">
+                  Tóm tắt & Tiêu chí hoàn thành
+                </h2>
+                <p className="text-xs sm:text-sm text-emerald-900 dark:text-emerald-200/90 leading-relaxed">
+                  {activeLesson.summaryVi}
+                </p>
+                {activeLesson.completionCriteriaVi && (
+                  <p className="text-xs text-emerald-800 dark:text-emerald-300 pt-1 border-t border-emerald-200/70 dark:border-emerald-800/60">
+                    <strong>Mục tiêu đạt:</strong> {activeLesson.completionCriteriaVi}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
         )}
 
@@ -308,10 +362,16 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                   requiresAudio && !audioStatus.canPlayMandarin;
 
                 if (ex.type === 'sentence_order' && ex.tokens) {
-                  const selectedTokens = practiceTokenAnswers[ex.id] || [];
+                  const selectedIndices = practiceTokenAnswers[ex.id] || [];
+                  const selectedIndexSet = new Set(selectedIndices);
+                  const selectedWords = selectedIndices.map((i) => ex.tokens![i]);
+                  const shuffledIndices = [
+                    ...ex.tokens.map((_, i) => i).filter((i) => i % 2 === 1),
+                    ...ex.tokens.map((_, i) => i).filter((i) => i % 2 === 0).reverse(),
+                  ];
                   const isCorrect =
                     isChecked &&
-                    isSentenceAnswerValid(selectedTokens, ex.acceptedAnswers);
+                    isSentenceAnswerValid(selectedWords, ex.acceptedAnswers);
 
                   return (
                     <div
@@ -324,18 +384,18 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 
                       {/* Selected tokens area */}
                       <div className="min-h-12 p-3 rounded-lg bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 flex flex-wrap items-center gap-2">
-                        {selectedTokens.length === 0 ? (
+                        {selectedIndices.length === 0 ? (
                           <span className="text-xs text-stone-400 dark:text-slate-500">
                             Chạm vào các thẻ từ bên dưới để ghép câu...
                           </span>
                         ) : (
-                          selectedTokens.map((tok, tIdx) => (
+                          selectedIndices.map((origIdx, posIdx) => (
                             <button
-                              key={`${tok}-${tIdx}`}
+                              key={`${origIdx}-${posIdx}`}
                               type="button"
                               onClick={() => {
-                                const copy = [...selectedTokens];
-                                copy.splice(tIdx, 1);
+                                const copy = [...selectedIndices];
+                                copy.splice(posIdx, 1);
                                 setPracticeTokenAnswers({
                                   ...practiceTokenAnswers,
                                   [ex.id]: copy,
@@ -347,33 +407,35 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                               }}
                               className="px-3 py-1.5 text-base font-hanzi font-medium bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 transition-colors"
                             >
-                              {tok}
+                              {ex.tokens![origIdx]}
                             </button>
                           ))
                         )}
                       </div>
 
-                      {/* Token Pool */}
+                      {/* Shuffled Token Pool (consumes used tokens cleanly) */}
                       <div className="flex flex-wrap items-center gap-2">
-                        {ex.tokens.map((tok, tIdx) => (
-                          <button
-                            key={tIdx}
-                            type="button"
-                            onClick={() => {
-                              setPracticeTokenAnswers({
-                                ...practiceTokenAnswers,
-                                [ex.id]: [...selectedTokens, tok],
-                              });
-                              setPracticeChecked({
-                                ...practiceChecked,
-                                [ex.id]: false,
-                              });
-                            }}
-                            className="px-3 py-1.5 text-base font-hanzi font-medium bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-900 dark:text-slate-100 rounded-lg border border-stone-200 dark:border-slate-700 transition-colors"
-                          >
-                            {tok}
-                          </button>
-                        ))}
+                        {shuffledIndices
+                          .filter((origIdx) => !selectedIndexSet.has(origIdx))
+                          .map((origIdx) => (
+                            <button
+                              key={origIdx}
+                              type="button"
+                              onClick={() => {
+                                setPracticeTokenAnswers({
+                                  ...practiceTokenAnswers,
+                                  [ex.id]: [...selectedIndices, origIdx],
+                                });
+                                setPracticeChecked({
+                                  ...practiceChecked,
+                                  [ex.id]: false,
+                                });
+                              }}
+                              className="px-3 py-1.5 text-base font-hanzi font-medium bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-900 dark:text-slate-100 rounded-lg border border-stone-200 dark:border-slate-700 transition-colors"
+                            >
+                              {ex.tokens![origIdx]}
+                            </button>
+                          ))}
                       </div>
 
                       <div className="flex items-center gap-3 pt-1">
@@ -385,7 +447,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                               [ex.id]: true,
                             })
                           }
-                          disabled={selectedTokens.length === 0}
+                          disabled={selectedIndices.length === 0}
                           className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 rounded-lg transition-colors"
                         >
                           Kiểm tra
@@ -568,7 +630,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
             [
               { id: 'all', label: 'Tất cả' },
               { id: 'pinyin-0', label: 'Nền tảng Pinyin (10 bài)' },
-              { id: 'hsk-1', label: 'HSK 1' },
+              { id: 'hsk-1', label: 'HSK 1 (15 bài · 150 từ)' },
               { id: 'hsk-2', label: 'HSK 2' },
               { id: 'hsk-3', label: 'HSK 3' },
             ] as const
@@ -607,7 +669,9 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                     <span className="font-semibold text-[#059669] dark:text-emerald-400">{level.code}</span>
                     <span aria-hidden="true"> · </span>
                     <span>
-                      {level.status === 'starter'
+                      {level.status === 'complete'
+                        ? 'Hoàn thiện 100%'
+                        : level.status === 'starter'
                         ? 'Đã mở bài học'
                         : 'Đang phát triển'}
                     </span>

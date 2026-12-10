@@ -14,19 +14,25 @@ import {
   ArrowRight,
   Lock,
   Grid,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   CURRICULUM_LESSONS,
   CURRICULUM_LEVELS,
 } from '../data/curriculumData';
-import { HSK1_VOCABULARY } from '../data/vocabData';
+import {
+  OFFICIAL_HSK1_VOCAB_ID_SET,
+  OFFICIAL_HSK1_VOCABULARY,
+  SUPPLEMENTARY_HSK1_VOCABULARY,
+} from '../data/vocabData';
+import { HSK1_PRACTICE_ASSESSMENTS } from '../data/assessmentsData';
 import {
   NavigationTab,
   UserProgress,
 } from '../types/curriculum';
 import {
   calculateStreakDays,
-  countLearnedAndMasteredVocab,
+  countVocabProgressBySet,
   getLocalCalendarDate,
   isReviewDue,
 } from '../utils/srsScheduler';
@@ -71,14 +77,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     isReviewDue(st, todayIso)
   ).length;
 
-  const { learnedCount: learnedVocabCount, masteredCount: masteredVocabCount } =
-    countLearnedAndMasteredVocab(progress.reviewStates);
+  const {
+    officialLearnedCount,
+    officialMasteredCount,
+    supplementaryLearnedCount,
+  } = countVocabProgressBySet(
+    progress.reviewStates,
+    OFFICIAL_HSK1_VOCAB_ID_SET
+  );
 
   // Determine the current or next lesson
+  const nextUnfinishedLesson = availableLessons.find(
+    (l) => !progress.completedLessonIds.includes(l.id)
+  );
   const activeLesson =
-    availableLessons.find(
-      (l) => !progress.completedLessonIds.includes(l.id)
-    ) ||
+    nextUnfinishedLesson ||
     availableLessons.find((l) => l.id === progress.lastActiveLessonId) ||
     availableLessons[0];
 
@@ -91,12 +104,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     progress.completedLessonIds.length === 0 &&
     Object.keys(progress.reviewStates).length === 0;
 
-  // Deterministic Word of the Day from existing verified HSK 1 vocabulary dataset
+  // Smart Recommended Next Activity
+  const passedAssessmentsCount = HSK1_PRACTICE_ASSESSMENTS.filter(
+    (a) => progress.assessmentRecords?.[a.id]?.passed
+  ).length;
+
+  const recommendedAction =
+    dueReviewsCount >= 5
+      ? {
+          badge: 'Đề xuất ưu tiên hôm nay',
+          title: `Ôn tập ${dueReviewsCount} thẻ SRS đến hạn`,
+          description:
+            'Hoàn thành thẻ ôn tập đến hạn trước khi học từ mới giúp bạn giữ trí nhớ dài hạn ổn định.',
+          ctaLabel: 'Mở hàng đợi SRS →',
+          onClick: () => onNavigate('review'),
+        }
+      : nextUnfinishedLesson
+      ? {
+          badge: 'Bước tiếp theo trong lộ trình',
+          title: nextUnfinishedLesson.titleVi,
+          description: nextUnfinishedLesson.subtitleVi,
+          ctaLabel: isFirstRun ? 'Bắt đầu bài đầu tiên →' : 'Tiếp tục bài học →',
+          onClick: () => onOpenLesson(nextUnfinishedLesson.id),
+        }
+      : {
+          badge: 'Hoàn thành toàn bộ bài học HSK 1',
+          title: `Kiểm tra thực hành HSK 1 (${passedAssessmentsCount}/${HSK1_PRACTICE_ASSESSMENTS.length} đề đạt)`,
+          description:
+            'Bạn đã hoàn thành toàn bộ 25 bài học Pinyin & HSK 1! Hãy thử sức với 3 bộ đề thực hành 6 kỹ năng.',
+          ctaLabel: 'Làm bài kiểm tra HSK 1 →',
+          onClick: () => onNavigate('assessments'),
+        };
+
+  // Deterministic Word of the Day from Official HSK 1 (150 words)
   const daySeed = todayIso
     .split('-')
     .reduce((acc, part) => acc + parseInt(part, 10), 0);
   const wordOfTheDay =
-    HSK1_VOCABULARY[daySeed % HSK1_VOCABULARY.length] || HSK1_VOCABULARY[0];
+    OFFICIAL_HSK1_VOCABULARY[daySeed % OFFICIAL_HSK1_VOCABULARY.length] ||
+    OFFICIAL_HSK1_VOCABULARY[0];
 
   return (
     <div className="space-y-8">
@@ -188,11 +234,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => onOpenLesson(activeLesson.id)}
+                onClick={recommendedAction.onClick}
                 className="inline-flex items-center gap-2.5 px-6 py-3 min-h-[44px] text-sm sm:text-base font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
               >
                 <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
-                <span>{isFirstRun ? 'Bắt đầu học' : 'Tiếp tục học'}</span>
+                <span>{recommendedAction.ctaLabel}</span>
               </button>
 
               <button
@@ -201,8 +247,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-stone-800 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl border border-stone-200 dark:border-slate-700 transition-colors whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Ôn tập ({dueReviewsCount})</span>
+                <span>Ôn tập SRS ({dueReviewsCount})</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('assessments')}
+                className="inline-flex items-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-stone-800 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl border border-stone-200 dark:border-slate-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                <ClipboardCheck className="w-4 h-4 shrink-0 text-[#059669] dark:text-emerald-400" aria-hidden="true" />
+                <span>Kiểm tra HSK 1 ({passedAssessmentsCount}/{HSK1_PRACTICE_ASSESSMENTS.length})</span>
+              </button>
+            </div>
+            <div className="text-xs text-stone-500 dark:text-slate-400">
+              <strong className="text-stone-700 dark:text-slate-300">{recommendedAction.badge}:</strong>{' '}
+              {recommendedAction.title} — {recommendedAction.description}
             </div>
           </div>
         </section>
@@ -313,17 +372,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          {/* 2. Learned vs Mastered vocabulary */}
+          {/* 2. Learned vs Mastered vocabulary (Official 150 separate from Supplementary) */}
           <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-5 space-y-2 shadow-2xs">
             <div className="flex items-center justify-between text-xs font-medium text-stone-500 dark:text-slate-400">
-              <span>Từ vựng Đã học / Thành thạo</span>
+              <span>Từ vựng HSK 1 chính thức</span>
               <BookOpen className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
             </div>
             <div className="text-2xl font-bold text-stone-900 dark:text-slate-100 tabular-nums">
-              {learnedVocabCount} / {HSK1_VOCABULARY.length} từ
+              {officialLearnedCount} / {OFFICIAL_HSK1_VOCABULARY.length} từ
             </div>
             <div className="text-xs text-stone-500 dark:text-slate-400 tabular-nums">
-              Thành thạo SRS: <strong className="text-[#059669] dark:text-emerald-400">{masteredVocabCount} từ</strong> · Yêu thích: {progress.favoriteVocabIds.length}
+              Thành thạo SRS: <strong className="text-[#059669] dark:text-emerald-400">{officialMasteredCount}</strong> · Bổ trợ: {supplementaryLearnedCount}/{SUPPLEMENTARY_HSK1_VOCABULARY.length}
             </div>
           </div>
 
@@ -493,7 +552,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             const completedInLevel = levelLessons.filter((l) =>
               progress.completedLessonIds.includes(l.id)
             ).length;
-            const isAvailable = lvl.status === 'starter';
+            const isAvailable =
+              lvl.status === 'complete' || lvl.status === 'starter';
 
             return (
               <div
@@ -512,6 +572,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {isAvailable ? (
                       <span className="font-semibold text-[#059669] dark:text-emerald-400 tabular-nums">
                         {completedInLevel}/{levelLessons.length} bài
+                        {lvl.status === 'complete' ? ' · Đầy đủ' : ''}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-stone-500 dark:text-slate-400">

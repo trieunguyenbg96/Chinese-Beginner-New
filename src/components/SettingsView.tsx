@@ -14,6 +14,8 @@ import {
   Stethoscope,
   Smartphone,
   ShieldCheck,
+  Info,
+  ExternalLink,
 } from 'lucide-react';
 import {
   AudioSystemStatus,
@@ -21,6 +23,15 @@ import {
   BrowserManagedTestOutcome,
   detectBrowserAndOsInfo,
 } from '../services/audioService';
+import {
+  OFFICIAL_HSK1_VOCABULARY,
+  SUPPLEMENTARY_HSK1_VOCABULARY,
+} from '../data/vocabData';
+import {
+  DIALOGUES,
+  SENTENCE_EXERCISES,
+} from '../data/exercisesAndDialoguesData';
+import { HSK1_PRACTICE_ASSESSMENTS } from '../data/assessmentsData';
 import {
   BACKUP_V1_STORAGE_KEY,
   CURRENT_SCHEMA_VERSION,
@@ -106,6 +117,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setAudioStatus(nextStatus);
     });
   }, []);
+
+  useEffect(() => {
+    setServerEndpointDraft(progress.preferences.serverTtsEndpoint || '');
+  }, [progress.preferences.serverTtsEndpoint]);
+
+  const feedbackUrl = (import.meta.env.VITE_FEEDBACK_URL || '').trim();
 
   const browserOs = detectBrowserAndOsInfo();
   const availableVoices = audioStatus.availableMandarinVoices;
@@ -918,17 +935,89 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Curriculum Scope & Transparency */}
-      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-3 shadow-2xs">
-        <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
-          5. Giới thiệu &amp; Minh bạch lộ trình (v0.3 Checkpoint A + Audio v1.1)
-        </h2>
+      {/* Public Beta Information & Curriculum Scope Transparency */}
+      <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
+            <Info className="w-5 h-5 text-[#059669]" aria-hidden="true" />
+            <span>5. Thông tin Phiên bản Public Beta &amp; Minh bạch Lộ trình</span>
+          </h2>
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-mono font-bold">
+            v1.0.0-beta (Phase 02)
+          </span>
+        </div>
+
         <p className="text-sm sm:text-[15px] text-stone-600 dark:text-slate-300 leading-relaxed">
-          Ứng dụng được xây dựng theo khung tham chiếu HSK 2.0 (6 cấp) với mục tiêu từ vựng tích lũy: HSK 1 (150 từ), HSK 2 (300 từ tích lũy) và HSK 3 (600 từ tích lũy). Đây là chương trình học độc lập dành cho người Việt mới bắt đầu, không phải sản phẩm thi hay cấp chứng chỉ chính thức.
+          Ứng dụng được xây dựng theo khung tham chiếu <strong>HSK 2.0 (6 cấp)</strong> dành cho người Việt tự học từ số 0: hoàn thiện trọn vẹn <strong>Level 0 (10 bài Pinyin)</strong> và <strong>HSK 1 (15 bài học)</strong>. Các cấp độ HSK 2 (300 từ tích lũy) và HSK 3 (600 từ tích lũy) đang được phát triển cho giai đoạn tiếp theo.
         </p>
-        <p className="text-sm sm:text-[15px] text-stone-600 dark:text-slate-300 leading-relaxed">
-          Tại mốc hiện tại, ứng dụng bao gồm <strong>Hệ thống phát âm Pinyin tương tác toàn cục v1.1</strong> (cải thiện tương thích đa nền tảng Android/iOS/Desktop) cùng trọn vẹn <strong>10 bài học nền tảng Hanyu Pinyin</strong> (bao phủ toàn bộ 21 phụ âm đầu, thanh mẫu rỗng &amp; y/w, vận mẫu đơn/kép/mũi/er, 4 thanh điệu + bán thanh 3 + thanh nhẹ, biến điệu 3+3 / 不 / 一 và 51 câu hỏi bài tập ngữ âm), 2 bài học HSK 1 khởi đầu (34 từ vựng cốt lõi), 10 bài luyện ghép câu và 3 hội thoại thực tế.
-        </p>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800">
+            <div className="text-stone-500 dark:text-slate-400">Từ vựng HSK 1</div>
+            <div className="font-bold text-stone-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {OFFICIAL_HSK1_VOCABULARY.length} chính thức + {SUPPLEMENTARY_HSK1_VOCABULARY.length} bổ trợ
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800">
+            <div className="text-stone-500 dark:text-slate-400">Bài học hoàn chỉnh</div>
+            <div className="font-bold text-stone-900 dark:text-slate-100 tabular-nums mt-0.5">
+              10 Pinyin + 15 HSK 1
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800">
+            <div className="text-stone-500 dark:text-slate-400">Ghép câu &amp; Hội thoại</div>
+            <div className="font-bold text-stone-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {SENTENCE_EXERCISES.length} câu · {DIALOGUES.length} hội thoại
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800">
+            <div className="text-stone-500 dark:text-slate-400">Đề thực hành HSK 1</div>
+            <div className="font-bold text-stone-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {HSK1_PRACTICE_ASSESSMENTS.length} bộ đề (6 kỹ năng)
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/60 border border-stone-200/80 dark:border-slate-800 space-y-2 text-xs text-stone-700 dark:text-slate-300">
+          <div className="font-bold text-stone-900 dark:text-slate-100">
+            Các giới hạn đã biết trong bản Public Beta:
+          </div>
+          <ul className="list-disc pl-5 space-y-1 leading-relaxed">
+            <li>
+              <strong>Phát âm phụ thuộc TTS của thiết bị/trình duyệt:</strong> Chất lượng giọng đọc zh-CN khác nhau giữa Windows, macOS, iOS và Android (xem mục 2 để chẩn đoán &amp; khắc phục).
+            </li>
+            <li>
+              <strong>Lưu trữ cục bộ (LocalStorage):</strong> Chưa có tài khoản đăng nhập hay đồng bộ đám mây giữa nhiều thiết bị — vui lòng dùng tính năng <em>Tải xuống tệp sao lưu (.json)</em> ở mục 4 để lưu tiến độ.
+            </li>
+            <li>
+              <strong>Đề kiểm tra thực hành:</strong> 3 bộ đề HSK 1 là tài liệu tự đánh giá nguyên bản, không phải đề thi cấp chứng chỉ HSK chính thức.
+            </li>
+          </ul>
+        </div>
+
+        <div className="p-4 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-emerald-950/30 space-y-2 text-xs sm:text-sm">
+          <div className="font-bold text-emerald-950 dark:text-emerald-200">
+            Đóng góp phản hồi thử nghiệm (Public Beta Feedback)
+          </div>
+          <p className="text-emerald-900/90 dark:text-emerald-200/90 leading-relaxed">
+            Nếu bạn phát hiện lỗi chính tả tiếng Việt, thanh điệu Pinyin, lỗi phát âm trên thiết bị di động hoặc có góp ý cải thiện trải nghiệm học HSK 1, chúng tôi rất mong nhận được phản hồi từ bạn.
+          </p>
+          {feedbackUrl ? (
+            <a
+              href={feedbackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
+            >
+              <span>Gửi phản hồi Public Beta</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          ) : (
+            <p className="text-xs text-stone-600 dark:text-slate-400">
+              Liên kết biểu mẫu phản hồi ngoài (<code>VITE_FEEDBACK_URL</code>) hiện chưa được cấu hình cho bản triển khai này.
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Reset Progress with Explicit Confirmation */}
