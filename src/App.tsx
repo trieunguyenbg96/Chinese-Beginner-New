@@ -317,64 +317,71 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8F7F2] dark:bg-[#090F1C] text-stone-900 dark:text-slate-100 flex flex-col lg:flex-row">
-      {/* Collapsible Desktop Sidebar Navigation */}
+      {/* Unified Sticky Collapsible Desktop Sidebar Navigation */}
       <aside
         aria-label="Điều hướng chính trên máy tính"
-        className={`hidden lg:flex lg:flex-col lg:shrink-0 border-r border-stone-200 dark:border-slate-800/80 bg-white dark:bg-[#131F2E] justify-between transition-all duration-200 ${
-          isSidebarCollapsed ? 'lg:w-20 p-3' : 'lg:w-64 p-5'
+        className={`cb-desktop-sidebar hidden lg:flex lg:flex-col lg:shrink-0 lg:sticky lg:top-0 lg:self-start overflow-x-hidden border-r border-stone-200 dark:border-slate-800/80 bg-white dark:bg-[#131F2E] transition-[width] duration-200 ${
+          isSidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
         }`}
       >
-        <div className="space-y-6">
-          {/* Brand Header + Collapse Toggle */}
-          <div
-            className={`flex items-center ${
-              isSidebarCollapsed ? 'flex-col gap-3' : 'justify-between gap-2 px-1'
-            }`}
+        {/* 1. Sidebar Header (Pinned at Top) */}
+        <div
+          className={`shrink-0 flex items-center ${
+            isSidebarCollapsed
+              ? 'flex-col gap-2.5 px-3 pt-3.5 pb-3'
+              : 'justify-between gap-2 px-5 pt-4 pb-3'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => handleNavigate('dashboard')}
+            title="Chinese Beginner — Trang chủ"
+            className="text-left flex items-center gap-2.5 min-w-0 focus:outline-none"
           >
-            <button
-              type="button"
-              onClick={() => handleNavigate('dashboard')}
-              title="Chinese Beginner — Trang chủ"
-              className="text-left flex items-center gap-2.5 focus:outline-none"
-            >
-              <span className="w-10 h-10 rounded-xl bg-[#059669] text-white font-hanzi font-bold text-xl flex items-center justify-center shrink-0 shadow-2xs">
-                汉
-              </span>
-              {!isSidebarCollapsed && (
-                <div className="min-w-0">
-                  <span className="block text-lg font-bold tracking-tight text-stone-900 dark:text-slate-100 whitespace-nowrap">
-                    Chinese Beginner
-                  </span>
-                  <span className="block text-[11px] text-stone-500 dark:text-slate-400 truncate">
-                    Tự tin tiếng Trung từ số 0
-                  </span>
-                </div>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              aria-label={
-                isSidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'
-              }
-              title={
-                isSidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'
-              }
-              className="p-2 rounded-xl text-stone-500 hover:text-stone-900 dark:text-slate-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              {isSidebarCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-
-          {/* Primary 5 Modules */}
-          <nav className="space-y-1.5" aria-label="Học tập chính">
+            <span className="w-10 h-10 rounded-xl bg-[#059669] text-white font-hanzi font-bold text-xl flex items-center justify-center shrink-0 shadow-2xs">
+              汉
+            </span>
             {!isSidebarCollapsed && (
-              <div className="px-2.5 pb-1 text-[11px] font-semibold text-stone-400 dark:text-slate-500">
+              <div className="min-w-0">
+                <span className="block text-[17px] leading-tight font-bold tracking-tight text-stone-900 dark:text-slate-100 whitespace-nowrap">
+                  Chinese Beginner
+                </span>
+                <span className="block text-[11px] text-stone-500 dark:text-slate-400 truncate">
+                  Tự tin tiếng Trung từ số 0
+                </span>
+              </div>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+            aria-label={
+              isSidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'
+            }
+            title={
+              isSidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'
+            }
+            className="p-2 rounded-xl text-stone-500 hover:text-stone-900 dark:text-slate-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+          >
+            {isSidebarCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {/* 2. Sidebar Navigation (Flexible, Independently Scrollable When Needed) */}
+        <div
+          className={`cb-sidebar-nav flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-3 py-2 ${
+            isSidebarCollapsed ? 'px-3' : 'px-4'
+          }`}
+        >
+          {/* Primary 5 Modules */}
+          <nav className="space-y-1" aria-label="Học tập chính">
+            {!isSidebarCollapsed && (
+              <div className="px-2.5 pb-0.5 text-[11px] font-semibold text-stone-400 dark:text-slate-500">
                 Học tập chính
               </div>
             )}
@@ -387,25 +394,27 @@ export default function App() {
                   type="button"
                   onClick={() => handleNavigate(item.id)}
                   title={item.labelVi}
-                  className={`w-full flex items-center min-h-[44px] rounded-xl transition-colors whitespace-nowrap ${
+                  className={`cb-sidebar-nav-btn w-full flex items-center min-h-[40px] rounded-xl transition-colors whitespace-nowrap ${
                     isSidebarCollapsed
-                      ? 'justify-center px-2 py-2.5 relative'
-                      : 'justify-between px-3.5 py-2.5 text-[15px]'
+                      ? 'justify-center px-2 py-2 relative'
+                      : 'justify-between px-3 py-2 text-[14.5px]'
                   } ${
                     isActive
                       ? 'bg-[#059669] text-white font-semibold shadow-2xs'
                       : 'text-stone-700 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800/70 font-medium'
                   }`}
                 >
-                  <span className="flex items-center gap-3">
+                  <span className="flex items-center gap-3 min-w-0">
                     <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                    {!isSidebarCollapsed && <span>{item.labelVi}</span>}
+                    {!isSidebarCollapsed && (
+                      <span className="truncate">{item.labelVi}</span>
+                    )}
                   </span>
                   {item.id === 'review' && dueReviewsCount > 0 && (
                     <span
-                      className={`text-xs font-mono-num font-bold ${
+                      className={`text-xs font-mono-num font-bold shrink-0 ${
                         isSidebarCollapsed
-                          ? 'absolute top-1.5 right-1.5'
+                          ? 'absolute top-1 right-1'
                           : ''
                       } ${
                         isActive
@@ -423,12 +432,12 @@ export default function App() {
 
           {/* Additional Practice Modules */}
           <nav
-            className="space-y-1.5 pt-3 border-t border-stone-100 dark:border-slate-800"
+            className="space-y-1 pt-2.5 border-t border-stone-100 dark:border-slate-800"
             aria-label="Luyện tập & Công cụ"
           >
             {!isSidebarCollapsed && (
-              <div className="px-2.5 pb-1 text-[11px] font-semibold text-stone-400 dark:text-slate-500">
-                Luyện tập & Công cụ
+              <div className="px-2.5 pb-0.5 text-[11px] font-semibold text-stone-400 dark:text-slate-500">
+                Luyện tập &amp; Công cụ
               </div>
             )}
             {secondaryNav.map((item) => {
@@ -440,10 +449,10 @@ export default function App() {
                   type="button"
                   onClick={() => handleNavigate(item.id)}
                   title={item.labelVi}
-                  className={`w-full flex items-center min-h-[44px] rounded-xl transition-colors whitespace-nowrap ${
+                  className={`cb-sidebar-nav-btn w-full flex items-center min-h-[40px] rounded-xl transition-colors whitespace-nowrap ${
                     isSidebarCollapsed
-                      ? 'justify-center px-2 py-2.5'
-                      : 'gap-3 px-3.5 py-2.5 text-[15px]'
+                      ? 'justify-center px-2 py-2'
+                      : 'gap-3 px-3 py-2 text-[14.5px]'
                   } ${
                     isActive
                       ? 'bg-[#059669] text-white font-semibold shadow-2xs'
@@ -451,27 +460,33 @@ export default function App() {
                   }`}
                 >
                   <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  {!isSidebarCollapsed && <span>{item.labelVi}</span>}
+                  {!isSidebarCollapsed && (
+                    <span className="truncate">{item.labelVi}</span>
+                  )}
                 </button>
               );
             })}
           </nav>
         </div>
 
-        {/* Sidebar Footer: Real Streak, Today XP & Quick Theme Switch */}
-        <div className="pt-4 border-t border-stone-200 dark:border-slate-800 space-y-3">
+        {/* 3. Sidebar Footer (Pinned Inside Viewport Bottom): Real Streak, Today XP & Quick Theme Switch */}
+        <div
+          className={`shrink-0 border-t border-stone-200 dark:border-slate-800 space-y-2.5 ${
+            isSidebarCollapsed ? 'px-3 py-3' : 'px-5 py-3.5'
+          }`}
+        >
           {!isSidebarCollapsed ? (
-            <div className="px-2 space-y-1.5 text-xs text-stone-600 dark:text-slate-400 tabular-nums">
-              <div className="flex items-center justify-between">
+            <div className="px-1 space-y-1 text-xs text-stone-600 dark:text-slate-400 tabular-nums">
+              <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
-                  <Flame className="w-4 h-4 text-amber-500" />
+                  <Flame className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
                   <span>Chuỗi học:</span>
                 </span>
                 <strong className="text-stone-900 dark:text-slate-100">
                   {streakDays} ngày
                 </strong>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span>Mục tiêu hôm nay:</span>
                 <strong className="text-[#059669] dark:text-emerald-400">
                   {todayXp} / {progress.preferences.dailyGoalXp} XP
@@ -483,7 +498,7 @@ export default function App() {
               className="flex flex-col items-center gap-1 text-xs font-bold text-stone-700 dark:text-slate-300 tabular-nums"
               title={`Chuỗi học: ${streakDays} ngày · Hôm nay: ${todayXp}/${progress.preferences.dailyGoalXp} XP`}
             >
-              <Flame className="w-4 h-4 text-amber-500" />
+              <Flame className="w-4 h-4 text-amber-500" aria-hidden="true" />
               <span>{streakDays}d</span>
             </div>
           )}
@@ -501,7 +516,7 @@ export default function App() {
                 ? 'Chuyển sang giao diện Sáng'
                 : 'Chuyển sang giao diện Tối'
             }
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
           >
             {progress.preferences.theme === 'dark' ? (
               <>

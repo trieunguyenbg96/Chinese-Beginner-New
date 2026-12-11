@@ -47,6 +47,37 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Desktop sticky sidebar: 100vh fallback with 100dvh dynamic viewport height */
+@media (min-width: 1024px) {
+  .cb-desktop-sidebar {
+    height: 100vh;
+    box-sizing: border-box;
+  }
+
+  @supports (height: 100dvh) {
+    .cb-desktop-sidebar {
+      height: 100dvh;
+    }
+  }
+}
+
+.cb-sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 113, 108, 0.35) transparent;
+}
+
+.dark .cb-sidebar-nav {
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+}
+
+@media (max-height: 760px) {
+  .cb-sidebar-nav .cb-sidebar-nav-btn {
+    min-height: 36px;
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
