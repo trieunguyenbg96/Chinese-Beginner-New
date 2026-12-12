@@ -196,6 +196,30 @@ function runVerification(): void {
     'docs/AUTHENTICATION_ROADMAP.md must document all 6 phases.'
   );
 
+  // 9. Vercel SPA rewrite verification for /privacy and /terms
+  const vercelConfigPath = path.join(rootDir, 'vercel.json');
+  assert(
+    fs.existsSync(vercelConfigPath),
+    'vercel.json must exist at project root for /privacy and /terms direct access.'
+  );
+  const vercelConfig = JSON.parse(
+    fs.readFileSync(vercelConfigPath, 'utf8')
+  ) as { rewrites?: Array<{ source?: string; destination?: string }> };
+  const rewrites = vercelConfig.rewrites || [];
+  assert(
+    rewrites.some(
+      (r) => r.source === '/privacy' && r.destination === '/index.html'
+    ) &&
+      rewrites.some(
+        (r) => r.source === '/terms' && r.destination === '/index.html'
+      ),
+    'vercel.json must rewrite /privacy and /terms to /index.html.'
+  );
+  assert(
+    !rewrites.some((r) => r.source === '/(.*)' || r.source?.startsWith('/api')),
+    'vercel.json must not use a catch-all rewrite that interferes with static assets or future /api/* endpoints.'
+  );
+
   console.log('✅ Google Auth Phase 02 Preparation Verification PASSED');
   console.log({
     phase: GOOGLE_AUTH_PHASE,
@@ -205,6 +229,7 @@ function runVerification(): void {
     plannedInitialScopes: GOOGLE_INITIAL_IDENTITY_SCOPES,
     scannedSourceFiles: srcFiles.length,
     legalRoutesVerified: ['/privacy', '/terms'],
+    vercelRewritesVerified: rewrites.map((r) => `${r.source} -> ${r.destination}`),
     docsVerified: [
       'docs/GOOGLE_CLOUD_SETUP.md',
       'docs/AUTHENTICATION_ROADMAP.md',
