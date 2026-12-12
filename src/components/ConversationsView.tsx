@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play,
   Square,
@@ -17,11 +17,12 @@ import { HSK1_VOCABULARY } from '../data/vocabData';
 import { audioService, AudioSystemStatus } from '../services/audioService';
 import { AudioTriggerButton } from './AudioTriggerButton';
 import { InteractivePinyin } from './InteractivePinyin';
+import { InteractiveHanziPinyin } from './InteractiveHanziPinyin';
+import { getVocabPronunciationTarget } from '../utils/pinyinTargetMapper';
 import {
-  getDialogueTurnSegments,
-  getRolePlayPromptSegments,
-  getVocabPronunciationTarget,
-} from '../utils/pinyinTargetMapper';
+  getAlignedDialogueTurn,
+  getAlignedRolePlayPrompt,
+} from '../utils/dialogueAlignment';
 import { AudioSpeed, UserProgress } from '../types/curriculum';
 
 interface ConversationsViewProps {
@@ -76,6 +77,22 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
   const referencedVocab = currentDialogue.vocabIds
     ? HSK1_VOCABULARY.filter((v) => currentDialogue.vocabIds!.includes(v.id))
     : [];
+
+  const alignedTurnsById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getAlignedDialogueTurn>>();
+    for (const turn of currentDialogue.turns) {
+      map.set(turn.id, getAlignedDialogueTurn(turn));
+    }
+    return map;
+  }, [currentDialogue]);
+
+  const alignedRolePlaysById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getAlignedRolePlayPrompt>>();
+    for (const rp of currentDialogue.rolePlayPrompts) {
+      map.set(rp.id, getAlignedRolePlayPrompt(rp));
+    }
+    return map;
+  }, [currentDialogue]);
 
   const handleSelectDialogue = (id: string) => {
     isSequenceActiveRef.current = false;
@@ -272,7 +289,8 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
         <div className="space-y-4">
           {currentDialogue.turns.map((turn, idx) => {
             const isHighlighted = activeSequentialTurnIdx === idx;
-            const turnSegments = getDialogueTurnSegments(turn);
+            const turnAlignment =
+              alignedTurnsById.get(turn.id) || getAlignedDialogueTurn(turn);
             const showIcons =
               progress.preferences.showPronunciationIcons !== false;
             return (
@@ -287,41 +305,38 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-2 max-w-3xl">
+                  <div className="space-y-2 max-w-3xl flex-1 min-w-0">
                     <div className="text-xs sm:text-sm font-semibold text-stone-500 dark:text-slate-400">
                       Lượt {idx + 1} · {turn.speakerVi}
                     </div>
-                    <div
-                      className={`font-hanzi font-bold text-stone-900 dark:text-slate-100 ${hanziSizeClass}`}
-                    >
-                      {turn.hanzi}
+
+                    <InteractiveHanziPinyin
+                      alignment={turnAlignment}
+                      fallbackHanzi={turn.hanzi}
+                      fallbackPinyin={turn.pinyin}
+                      showPinyin={showPinyin}
+                      showIcons={showIcons}
+                      speed={progress.preferences.audioSpeed}
+                      hanziClassName={hanziSizeClass}
+                      pinyinClassName="text-base sm:text-lg font-semibold"
+                      resetKey={currentDialogue.id}
+                      showWordInfoBar={true}
+                    />
+
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400">
+                      {showPinyin
+                        ? 'Gợi ý: Bấm vào chữ Hán hoặc từ Pinyin tương ứng để tô sáng đối chiếu, xem nghĩa và nghe phát âm riêng từng từ.'
+                        : 'Gợi ý: Bấm vào từng cụm chữ Hán ở trên để xem đối chiếu Pinyin, nghĩa tiếng Việt và nghe phát âm riêng từng từ.'}
                     </div>
-                    {showPinyin && (
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-1 text-base sm:text-lg font-semibold">
-                          {turnSegments.map((seg) => (
-                            <InteractivePinyin
-                              key={seg.id}
-                              target={seg}
-                              speed={progress.preferences.audioSpeed}
-                              showIcon={showIcons}
-                              compact={true}
-                              className="text-base sm:text-lg font-semibold"
-                            />
-                          ))}
+
+                    {showPinyin &&
+                      turn.contextualPinyin &&
+                      turn.contextualPinyin !== turn.pinyin && (
+                        <div className="text-xs sm:text-sm text-red-700 dark:text-[#F87171]">
+                          Pinyin từ điển: {turn.pinyin} → Phát âm biến điệu thực tế:{' '}
+                          {turn.contextualPinyin}
                         </div>
-                        <div className="text-[11px] text-stone-500 dark:text-slate-400">
-                          Gợi ý: Bấm vào từng từ Pinyin màu xanh ngọc ở trên để nghe phát âm và xem nghĩa của riêng từ đó.
-                        </div>
-                        {turn.contextualPinyin &&
-                          turn.contextualPinyin !== turn.pinyin && (
-                            <div className="text-xs sm:text-sm text-red-700 dark:text-[#F87171]">
-                              Pinyin từ điển: {turn.pinyin} → Phát âm biến điệu thực tế:{' '}
-                              {turn.contextualPinyin}
-                            </div>
-                          )}
-                      </div>
-                    )}
+                      )}
                     {showTranslation && (
                       <div className="text-[15px] sm:text-base text-stone-700 dark:text-slate-300">
                         {turn.meaningVi}
@@ -503,7 +518,8 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
           <div className="space-y-4">
             {currentDialogue.rolePlayPrompts.map((rp) => {
               const isRevealed = Boolean(revealedRolePlays[rp.id]);
-              const rpSegments = getRolePlayPromptSegments(rp);
+              const rpAlignment =
+                alignedRolePlaysById.get(rp.id) || getAlignedRolePlayPrompt(rp);
               return (
                 <div
                   key={rp.id}
@@ -536,25 +552,23 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
 
                   {isRevealed && (
                     <div className="pt-3 border-t border-stone-200 dark:border-slate-700 flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="font-hanzi text-xl font-bold text-stone-900 dark:text-slate-100">
-                          {rp.suggestedHanzi}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {rpSegments.map((seg) => (
-                            <InteractivePinyin
-                              key={seg.id}
-                              target={seg}
-                              speed={progress.preferences.audioSpeed}
-                              showIcon={
-                                progress.preferences.showPronunciationIcons !==
-                                false
-                              }
-                              compact={true}
-                              className="text-xs font-semibold"
-                            />
-                          ))}
-                        </div>
+                      <div className="flex-1 min-w-0">
+                        <InteractiveHanziPinyin
+                          alignment={rpAlignment}
+                          fallbackHanzi={rp.suggestedHanzi}
+                          fallbackPinyin={rp.suggestedPinyin}
+                          showPinyin={true}
+                          showIcons={
+                            progress.preferences.showPronunciationIcons !==
+                            false
+                          }
+                          speed={progress.preferences.audioSpeed}
+                          hanziClassName="text-xl leading-snug"
+                          pinyinClassName="text-xs sm:text-sm font-semibold"
+                          compact={true}
+                          resetKey={currentDialogue.id}
+                          showWordInfoBar={true}
+                        />
                       </div>
                       <AudioTriggerButton
                         text={rp.suggestedHanzi}

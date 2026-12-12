@@ -29,6 +29,10 @@ import { ConversationsView } from './components/ConversationsView';
 import { CurriculumView } from './components/CurriculumView';
 import { DashboardView } from './components/DashboardView';
 import { HanziExplorerView } from './components/HanziExplorerView';
+import {
+  PrivacyPolicyView,
+  TermsOfServiceView,
+} from './components/LegalPagesView';
 import { PinyinLabView } from './components/PinyinLabView';
 import { ReviewView } from './components/ReviewView';
 import { SentenceBuilderView } from './components/SentenceBuilderView';
@@ -88,11 +92,36 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'settings', labelVi: 'Cài đặt', icon: Settings, isPrimaryFive: false },
 ];
 
+type LegalPageRoute = 'privacy' | 'terms' | null;
+
+function resolveLegalRouteFromPathname(pathname: string): LegalPageRoute {
+  const normalized = pathname.replace(/\/+$/, '').toLowerCase();
+  if (normalized === '/privacy') return 'privacy';
+  if (normalized === '/terms') return 'terms';
+  return null;
+}
+
+function safeUpdateBrowserPath(targetPath: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+  } catch {
+    // Ignore history API errors in restricted preview/sandbox environments
+  }
+}
+
 export default function App() {
   const [progress, setProgress] = useState<UserProgress>(() =>
     loadUserProgress()
   );
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
+  const [activeLegalPage, setActiveLegalPage] = useState<LegalPageRoute>(() =>
+    typeof window !== 'undefined'
+      ? resolveLegalRouteFromPathname(window.location.pathname)
+      : null
+  );
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [mobileMoreMenuOpen, setMobileMoreMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -100,6 +129,16 @@ export default function App() {
     audioService.getStatus()
   );
   const [audioNoticeDismissed, setAudioNoticeDismissed] = useState(false);
+
+  // Sync /privacy and /terms with browser back/forward navigation
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      setActiveLegalPage(resolveLegalRouteFromPathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Subscribe to audio system status
   useEffect(() => {
@@ -157,6 +196,10 @@ export default function App() {
 
   const handleNavigate = (tab: NavigationTab) => {
     audioService.stop();
+    if (activeLegalPage !== null) {
+      setActiveLegalPage(null);
+      safeUpdateBrowserPath('/');
+    }
     setActiveTab(tab);
     setMobileMoreMenuOpen(false);
     if (tab !== 'curriculum') {
@@ -164,8 +207,22 @@ export default function App() {
     }
   };
 
+  const handleOpenLegalPage = (page: 'privacy' | 'terms') => {
+    audioService.stop();
+    setActiveLegalPage(page);
+    setMobileMoreMenuOpen(false);
+    safeUpdateBrowserPath(`/${page}`);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const handleOpenAudioDiagnostics = () => {
     audioService.stop();
+    if (activeLegalPage !== null) {
+      setActiveLegalPage(null);
+      safeUpdateBrowserPath('/');
+    }
     setActiveTab('settings');
     setMobileMoreMenuOpen(false);
     setSelectedLessonId(null);
@@ -178,6 +235,10 @@ export default function App() {
 
   const handleOpenLesson = (lessonId: string) => {
     audioService.stop();
+    if (activeLegalPage !== null) {
+      setActiveLegalPage(null);
+      safeUpdateBrowserPath('/');
+    }
     setSelectedLessonId(lessonId);
     setActiveTab('curriculum');
     setMobileMoreMenuOpen(false);
@@ -665,83 +726,98 @@ export default function App() {
 
         {/* Active Module Viewport (Fluid max-w-[1440px]) */}
         <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              progress={progress}
+          {activeLegalPage === 'privacy' ? (
+            <PrivacyPolicyView
               onNavigate={handleNavigate}
-              onOpenLesson={handleOpenLesson}
+              onNavigateLegal={handleOpenLegalPage}
             />
-          )}
-
-          {activeTab === 'curriculum' && (
-            <CurriculumView
-              progress={progress}
-              selectedLessonId={selectedLessonId}
-              onSelectLesson={setSelectedLessonId}
-              onCompleteLesson={handleCompleteLesson}
-            />
-          )}
-
-          {activeTab === 'pinyin' && (
-            <PinyinLabView
-              progress={progress}
-              onAwardActivityXp={handleAwardActivityXp}
-            />
-          )}
-
-          {activeTab === 'vocabulary' && (
-            <VocabularyView
-              progress={progress}
-              onToggleFavorite={handleToggleFavoriteVocab}
-              onAddToReviewQueue={handleAddVocabToReviewQueue}
-            />
-          )}
-
-          {activeTab === 'sentences' && (
-            <SentenceBuilderView
-              progress={progress}
-              onAwardActivityXp={handleAwardActivityXp}
-            />
-          )}
-
-          {activeTab === 'conversations' && (
-            <ConversationsView
-              progress={progress}
-              onAwardActivityXp={handleAwardActivityXp}
-              onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
-            />
-          )}
-
-          {activeTab === 'assessments' && (
-            <AssessmentsView
-              progress={progress}
-              onSaveAssessmentRecord={handleSaveAssessmentRecord}
-              onAddToReviewQueue={handleAddVocabToReviewQueue}
-              onOpenLesson={handleOpenLesson}
+          ) : activeLegalPage === 'terms' ? (
+            <TermsOfServiceView
               onNavigate={handleNavigate}
-              onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
+              onNavigateLegal={handleOpenLegalPage}
             />
-          )}
+          ) : (
+            <>
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  progress={progress}
+                  onNavigate={handleNavigate}
+                  onOpenLesson={handleOpenLesson}
+                />
+              )}
 
-          {activeTab === 'hanzi' && <HanziExplorerView progress={progress} />}
+              {activeTab === 'curriculum' && (
+                <CurriculumView
+                  progress={progress}
+                  selectedLessonId={selectedLessonId}
+                  onSelectLesson={setSelectedLessonId}
+                  onCompleteLesson={handleCompleteLesson}
+                />
+              )}
 
-          {activeTab === 'review' && (
-            <ReviewView
-              progress={progress}
-              onRateReviewItem={handleRateReviewItem}
-              onSeedStarterReviewSet={handleSeedStarterReviewSet}
-              onAwardActivityXp={handleAwardActivityXp}
-              onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
-            />
-          )}
+              {activeTab === 'pinyin' && (
+                <PinyinLabView
+                  progress={progress}
+                  onAwardActivityXp={handleAwardActivityXp}
+                />
+              )}
 
-          {activeTab === 'settings' && (
-            <SettingsView
-              progress={progress}
-              onUpdatePreferences={handleUpdatePreferences}
-              onImportProgress={handleImportProgress}
-              onResetProgress={handleResetProgress}
-            />
+              {activeTab === 'vocabulary' && (
+                <VocabularyView
+                  progress={progress}
+                  onToggleFavorite={handleToggleFavoriteVocab}
+                  onAddToReviewQueue={handleAddVocabToReviewQueue}
+                />
+              )}
+
+              {activeTab === 'sentences' && (
+                <SentenceBuilderView
+                  progress={progress}
+                  onAwardActivityXp={handleAwardActivityXp}
+                />
+              )}
+
+              {activeTab === 'conversations' && (
+                <ConversationsView
+                  progress={progress}
+                  onAwardActivityXp={handleAwardActivityXp}
+                  onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
+                />
+              )}
+
+              {activeTab === 'assessments' && (
+                <AssessmentsView
+                  progress={progress}
+                  onSaveAssessmentRecord={handleSaveAssessmentRecord}
+                  onAddToReviewQueue={handleAddVocabToReviewQueue}
+                  onOpenLesson={handleOpenLesson}
+                  onNavigate={handleNavigate}
+                  onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
+                />
+              )}
+
+              {activeTab === 'hanzi' && <HanziExplorerView progress={progress} />}
+
+              {activeTab === 'review' && (
+                <ReviewView
+                  progress={progress}
+                  onRateReviewItem={handleRateReviewItem}
+                  onSeedStarterReviewSet={handleSeedStarterReviewSet}
+                  onAwardActivityXp={handleAwardActivityXp}
+                  onOpenAudioDiagnostics={handleOpenAudioDiagnostics}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsView
+                  progress={progress}
+                  onUpdatePreferences={handleUpdatePreferences}
+                  onImportProgress={handleImportProgress}
+                  onResetProgress={handleResetProgress}
+                  onOpenLegalPage={handleOpenLegalPage}
+                />
+              )}
+            </>
           )}
         </main>
 
@@ -750,13 +826,39 @@ export default function App() {
           <span>
             Chinese Beginner <span className="font-mono text-[11px] opacity-80">v1.0.0-beta</span> · Tiếng Trung giản thể &amp; Hanyu Pinyin cho người Việt mới bắt đầu
           </span>
-          <button
-            type="button"
-            onClick={() => handleNavigate('settings')}
-            className="text-left sm:text-right hover:text-[#059669] dark:hover:text-emerald-400 transition-colors"
-          >
-            Thông tin Public Beta, lộ trình HSK 2.0 &amp; Cài đặt dữ liệu →
-          </button>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  handleOpenLegalPage('privacy');
+                }
+              }}
+              className="hover:text-[#059669] dark:hover:text-emerald-400 transition-colors"
+            >
+              Chính sách Quyền riêng tư
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  handleOpenLegalPage('terms');
+                }
+              }}
+              className="hover:text-[#059669] dark:hover:text-emerald-400 transition-colors"
+            >
+              Điều khoản sử dụng
+            </a>
+            <button
+              type="button"
+              onClick={() => handleNavigate('settings')}
+              className="text-left sm:text-right hover:text-[#059669] dark:hover:text-emerald-400 transition-colors"
+            >
+              Cài đặt dữ liệu →
+            </button>
+          </div>
         </footer>
       </div>
 

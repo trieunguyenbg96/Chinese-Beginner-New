@@ -188,6 +188,24 @@ export interface SyllableCombo {
   toneVariants?: PronunciationTarget[];
 }
 
+export interface AlignedSpeechToken {
+  id: string;
+  hanzi: string;
+  pinyin: string; // Dictionary Pinyin (preserved without rewriting tone sandhi)
+  displayPinyin?: string; // Sentence-cased display version of dictionary Pinyin
+  spokenPinyin?: string; // Actual contextual pronunciation when tone sandhi applies
+  meaningVi?: string; // Validated Vietnamese meaning from existing dataset
+  audioText?: string; // Authentic Hanzi text for AudioService playback
+  vocabId?: string; // Optional reference to HSK1_VOCABULARY item ID
+  type: 'word' | 'punctuation';
+}
+
+export interface AlignedSentenceResult {
+  tokens: AlignedSpeechToken[];
+  aligned: boolean;
+  unresolvedReason?: string;
+}
+
 export interface DialogueTurn {
   id: string;
   speakerVi: string;
@@ -198,6 +216,7 @@ export interface DialogueTurn {
   meaningVi: string;
   grammarNoteVi?: string;
   segments?: PronunciationTarget[];
+  alignedTokens?: AlignedSpeechToken[];
 }
 
 export interface ComprehensionQuestion {
@@ -215,6 +234,7 @@ export interface RolePlayPrompt {
   suggestedHanzi: string;
   suggestedPinyin: string;
   segments?: PronunciationTarget[];
+  alignedTokens?: AlignedSpeechToken[];
 }
 
 export interface Dialogue {

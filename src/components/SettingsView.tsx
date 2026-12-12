@@ -16,7 +16,9 @@ import {
   ShieldCheck,
   Info,
   ExternalLink,
+  FileText,
 } from 'lucide-react';
+import { evaluateGoogleAuthReadiness } from '../config/googleAuthConfig';
 import {
   AudioSystemStatus,
   audioService,
@@ -51,6 +53,7 @@ interface SettingsViewProps {
   onUpdatePreferences: (nextPrefs: Partial<UserPreferences>) => void;
   onImportProgress: (imported: UserProgress) => void;
   onResetProgress: () => void;
+  onOpenLegalPage?: (page: 'privacy' | 'terms') => void;
 }
 
 const TEST_HANZI_PHRASE = '你好！我正在学习汉语。';
@@ -90,6 +93,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdatePreferences,
   onImportProgress,
   onResetProgress,
+  onOpenLegalPage,
 }) => {
   const [importJsonText, setImportJsonText] = useState('');
   const [importStatus, setImportStatus] = useState<{
@@ -123,6 +127,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [progress.preferences.serverTtsEndpoint]);
 
   const feedbackUrl = (import.meta.env.VITE_FEEDBACK_URL || '').trim();
+  const googleAuthReadiness = evaluateGoogleAuthReadiness();
 
   const browserOs = detectBrowserAndOsInfo();
   const availableVoices = audioStatus.availableMandarinVoices;
@@ -1017,6 +1022,97 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Liên kết biểu mẫu phản hồi ngoài (<code>VITE_FEEDBACK_URL</code>) hiện chưa được cấu hình cho bản triển khai này.
             </p>
           )}
+        </div>
+
+        {/* Google Auth Phase 02 Readiness & Legal Links */}
+        <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/60 border border-stone-200/80 dark:border-slate-800 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-stone-900 dark:text-slate-100 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+              <span>Trạng thái Tài khoản &amp; Chuẩn bị Google OAuth (Phase 02)</span>
+            </div>
+            <span className="px-2 py-0.5 rounded-md bg-stone-200/80 dark:bg-slate-800 text-stone-700 dark:text-slate-300 font-semibold">
+              Chế độ Khách (Guest Mode)
+            </span>
+          </div>
+
+          <p className="text-stone-700 dark:text-slate-300 leading-relaxed">
+            {googleAuthReadiness.diagnosticMessageVi}
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-stone-600 dark:text-slate-400">
+            <div className="p-2.5 rounded-lg bg-white dark:bg-[#131F2E] border border-stone-200/70 dark:border-slate-800">
+              <span className="font-semibold text-stone-800 dark:text-slate-200 block">
+                Biến môi trường VITE_GOOGLE_CLIENT_ID
+              </span>
+              <span className="font-mono">
+                {googleAuthReadiness.status === 'client_id_configured_unverified'
+                  ? `${googleAuthReadiness.maskedClientId} (hợp lệ cú pháp · chưa bật đăng nhập)`
+                  : googleAuthReadiness.status === 'invalid_format'
+                  ? 'Định dạng không hợp lệ (đã chuyển an toàn sang Chế độ Khách)'
+                  : 'Chưa cấu hình (ứng dụng hoạt động bình thường ở Chế độ Khách)'}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-white dark:bg-[#131F2E] border border-stone-200/70 dark:border-slate-800">
+              <span className="font-semibold text-stone-800 dark:text-slate-200 block">
+                Phạm vi định danh dự kiến (Phase 03)
+              </span>
+              <span className="font-mono">
+                {googleAuthReadiness.plannedInitialScopes.join(', ')} (chưa yêu cầu Google Drive)
+              </span>
+            </div>
+          </div>
+
+          {googleAuthReadiness.warnings.length > 0 && (
+            <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 space-y-1">
+              {googleAuthReadiness.warnings.map((w, idx) => (
+                <p key={idx} className="leading-relaxed">
+                  {w}
+                </p>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                if (
+                  onOpenLegalPage &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  !e.shiftKey &&
+                  !e.altKey
+                ) {
+                  e.preventDefault();
+                  onOpenLegalPage('privacy');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#059669] text-stone-800 dark:text-slate-200 font-semibold transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+              <span>Chính sách Quyền riêng tư (/privacy)</span>
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                if (
+                  onOpenLegalPage &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  !e.shiftKey &&
+                  !e.altKey
+                ) {
+                  e.preventDefault();
+                  onOpenLegalPage('terms');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#059669] text-stone-800 dark:text-slate-200 font-semibold transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+              <span>Điều khoản sử dụng (/terms)</span>
+            </a>
+          </div>
         </div>
       </section>
 
