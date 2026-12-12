@@ -309,6 +309,17 @@ export interface ReviewState {
   dueDateIso: string; // YYYY-MM-DD in local calendar date
   lastReviewedIso: string;
   lastRating?: ReviewRating;
+  revision?: number;
+  updatedAt?: string;
+  historyCount?: number;
+}
+
+export interface XpEventRecord {
+  id: string;
+  xp: number;
+  dateIso: string; // Local YYYY-MM-DD
+  recordedAt: string; // ISO timestamp
+  source?: 'lesson' | 'review' | 'assessment' | 'activity' | 'legacy_migration';
 }
 
 export type MasteryStatus = 'unseen' | 'learned' | 'mastered';
@@ -388,5 +399,10 @@ export interface UserProgress {
   preferences: UserPreferences;
   migratedFromVersion?: number;
   assessmentRecords?: Record<string, AssessmentRecord>;
+  // Optional Phase 03 sync metadata (backward-compatible with v1/v2 LocalStorage)
+  xpEvents?: Record<string, XpEventRecord>;
+  favoriteUpdatedAt?: Record<string, string>;
+  favoriteRemovedAt?: Record<string, string>;
+  preferencesUpdatedAt?: string;
 }
 

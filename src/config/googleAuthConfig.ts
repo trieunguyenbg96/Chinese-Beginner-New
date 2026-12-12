@@ -1,24 +1,19 @@
 /**
- * Google Authentication Configuration Readiness Module (Phase 02 — Preparation Only)
+ * Google Authentication & Drive Sync Configuration Module (Phase 03 — v1.1.0-beta)
  *
  * Responsibilities:
  * - Safely read public VITE_GOOGLE_CLIENT_ID configuration.
  * - Detect missing, placeholder, malformed, or accidentally pasted secret values.
- * - Report honest readiness diagnostics while preserving Guest Mode fallback.
- *
- * Strict Non-Goals in Phase 02:
- * - Does NOT initialize Google Identity Services (GIS).
- * - Does NOT simulate login or create fake user profiles/sessions/tokens.
- * - Does NOT request any Google Drive scopes.
- * - Does NOT treat a syntactically valid Client ID as proof that Google Cloud Console
- *   origins, consent screen, or test users are correctly configured.
+ * - Strictly separate initial identity scopes (openid, email, profile) from
+ *   incremental Google Drive AppData scope (https://www.googleapis.com/auth/drive.appdata).
+ * - Guarantee graceful fallback to Guest Mode when VITE_GOOGLE_CLIENT_ID is absent or invalid.
  */
 
-export const GOOGLE_AUTH_PHASE = 'phase-02-preparation' as const;
+export const GOOGLE_AUTH_PHASE = 'phase-03-google-auth-and-sync' as const;
 
 /**
- * Least-privilege identity scopes planned for Phase 03 initial Google Sign-In.
- * No Google Drive or unrelated Workspace scopes are requested at sign-in.
+ * Least-privilege identity scopes requested during Google Sign-In.
+ * Google Drive access is NEVER requested at initial login.
  */
 export const GOOGLE_INITIAL_IDENTITY_SCOPES = [
   'openid',
@@ -27,25 +22,31 @@ export const GOOGLE_INITIAL_IDENTITY_SCOPES = [
 ] as const;
 
 /**
- * Reference-only scope candidates evaluated for future Phase 04–05 incremental authorization.
- * Strictly INACTIVE in Phase 02 and never requested automatically.
+ * Minimum Google Drive scope requested ONLY when the user explicitly opts in
+ * to cloud synchronization via incremental authorization.
+ */
+export const GOOGLE_DRIVE_APPDATA_SCOPE =
+  'https://www.googleapis.com/auth/drive.appdata' as const;
+
+/**
+ * Reference scope map preserved for documentation and test backward compatibility.
  */
 export const GOOGLE_FUTURE_DRIVE_SCOPE_CANDIDATES = {
-  appData: 'https://www.googleapis.com/auth/drive.appdata',
+  appData: GOOGLE_DRIVE_APPDATA_SCOPE,
   userVisibleFile: 'https://www.googleapis.com/auth/drive.file',
 } as const;
 
 export type GoogleAuthConfigStatus =
   | 'unconfigured'
   | 'invalid_format'
-  | 'client_id_configured_unverified';
+  | 'ready';
 
 export interface GoogleAuthReadinessReport {
   phase: typeof GOOGLE_AUTH_PHASE;
-  /** Always false in Phase 02 — full Google Sign-In is implemented in Phase 03. */
-  loginEnabled: false;
-  /** Always false in Phase 02 — Google Drive sync is planned for Phases 04–05. */
-  driveSyncEnabled: false;
+  /** True only when a syntactically valid public VITE_GOOGLE_CLIENT_ID is configured. */
+  loginEnabled: boolean;
+  /** True only when login is enabled; Drive authorization still requires explicit user opt-in. */
+  driveSyncEnabled: boolean;
   /** Guest Mode remains unconditionally available regardless of OAuth configuration. */
   guestModeActive: true;
   status: GoogleAuthConfigStatus;
@@ -56,6 +57,7 @@ export interface GoogleAuthReadinessReport {
   /** Redacted display form for safe diagnostics (never logs raw secrets). */
   maskedClientId: string | null;
   plannedInitialScopes: readonly string[];
+  driveScope: typeof GOOGLE_DRIVE_APPDATA_SCOPE;
   diagnosticMessageVi: string;
   devHint: string;
   warnings: string[];
@@ -88,9 +90,7 @@ export function looksLikeGoogleClientSecret(rawValue: string): boolean {
 }
 
 /**
- * Performs basic syntactic validation on a Google OAuth 2.0 Web Client ID.
- * Note: Passing this check does NOT verify that the Client ID exists in Google Cloud
- * or that Authorized JavaScript origins / consent screen settings are valid.
+ * Performs syntactic validation on a Google OAuth 2.0 Web Client ID.
  */
 export function isValidGoogleClientIdFormat(rawValue: string): boolean {
   const trimmed = rawValue.trim();
@@ -140,8 +140,8 @@ export function getConfiguredGoogleClientId(overrideValue?: string): string {
 }
 
 /**
- * Evaluates current Google Authentication configuration readiness without
- * initializing Google Identity Services or creating any authenticated session.
+ * Evaluates current Google Authentication & Drive Sync configuration readiness.
+ * Never creates fake sessions or exposes secrets.
  */
 export function evaluateGoogleAuthReadiness(
   overrideClientId?: string
@@ -161,17 +161,18 @@ export function evaluateGoogleAuthReadiness(
       clientId: null,
       maskedClientId: null,
       plannedInitialScopes: GOOGLE_INITIAL_IDENTITY_SCOPES,
+      driveScope: GOOGLE_DRIVE_APPDATA_SCOPE,
       diagnosticMessageVi:
-        'Chế độ Khách (Guest Mode) đang hoạt động. Biến môi trường VITE_GOOGLE_CLIENT_ID chưa được cấu hình — mọi bài học và tiến độ vẫn được lưu an toàn trên trình duyệt.',
+        'Chế độ Khách (Guest Mode) đang hoạt động. Biến môi trường VITE_GOOGLE_CLIENT_ID chưa được cấu hình — tính năng đăng nhập Google và đồng bộ đám mây được tạm tắt an toàn.',
       devHint:
-        'Set VITE_GOOGLE_CLIENT_ID in .env.local or Vercel Environment Variables after completing docs/GOOGLE_CLOUD_SETUP.md. Full Google Login will be enabled in Phase 03.',
+        'Set VITE_GOOGLE_CLIENT_ID in .env.local or Vercel Environment Variables to enable Google Sign-In and Drive appDataFolder sync.',
       warnings,
     };
   }
 
   if (looksLikeGoogleClientSecret(rawValue)) {
     warnings.push(
-      'CẢNH BÁO BẢO MẬT: Giá trị hiện tại có định dạng giống OAuth Client Secret (GOCSPX-...). Tuyệt đối không đặt Client Secret trong biến VITE_* của frontend; hãy xóa ngay và thu hồi/tạo lại secret trên Google Cloud Console nếu đã lộ.'
+      'CẢNH BÁO BẢO MẬT: Giá trị hiện tại có định dạng giống OAuth Client Secret (GOCSPX-...). Tuyệt đối không đặt Client Secret trong biến VITE_* của frontend; hãy xóa ngay và thu hồi/tạo lại secret trên Google Cloud Console.'
     );
     return {
       phase: GOOGLE_AUTH_PHASE,
@@ -184,10 +185,11 @@ export function evaluateGoogleAuthReadiness(
       clientId: null,
       maskedClientId: null,
       plannedInitialScopes: GOOGLE_INITIAL_IDENTITY_SCOPES,
+      driveScope: GOOGLE_DRIVE_APPDATA_SCOPE,
       diagnosticMessageVi:
         'Cấu hình VITE_GOOGLE_CLIENT_ID không hợp lệ (có dấu hiệu chứa khóa bí mật thay vì Client ID công khai). Ứng dụng tự động duy trì Chế độ Khách an toàn.',
       devHint:
-        'SECURITY: Remove the OAuth Client Secret from VITE_GOOGLE_CLIENT_ID immediately and rotate it in Google Cloud Console if exposed. Use only the public *.apps.googleusercontent.com Client ID.',
+        'SECURITY: Remove the OAuth Client Secret from VITE_GOOGLE_CLIENT_ID immediately and rotate it in Google Cloud Console if exposed.',
       warnings,
     };
   }
@@ -207,33 +209,31 @@ export function evaluateGoogleAuthReadiness(
       clientId: null,
       maskedClientId: null,
       plannedInitialScopes: GOOGLE_INITIAL_IDENTITY_SCOPES,
+      driveScope: GOOGLE_DRIVE_APPDATA_SCOPE,
       diagnosticMessageVi:
-        'Biến VITE_GOOGLE_CLIENT_ID đã được đặt nhưng sai định dạng chuẩn của Google Web Client ID. Ứng dụng tự động duy trì Chế độ Khách an toàn.',
+        'Biến VITE_GOOGLE_CLIENT_ID đã được đặt nhưng sai định dạng chuẩn của Google Web Client ID. Tính năng đăng nhập Google tạm tắt và Chế độ Khách vẫn hoạt động bình thường.',
       devHint:
         'Expected format: "<6-20 digits>-<alphanumeric>.apps.googleusercontent.com". Check Google Cloud Console -> Google Auth Platform -> Clients.',
       warnings,
     };
   }
 
-  warnings.push(
-    'Định dạng Client ID hợp lệ chỉ xác nhận cú pháp chuỗi; cấu hình Google Cloud (Authorized JavaScript origins, OAuth Consent Screen, Test Users) cần được chủ dự án xác minh thủ công. Đăng nhập Google chính thức sẽ được bật ở Phase 03.'
-  );
-
   return {
     phase: GOOGLE_AUTH_PHASE,
-    loginEnabled: false,
-    driveSyncEnabled: false,
+    loginEnabled: true,
+    driveSyncEnabled: true,
     guestModeActive: true,
-    status: 'client_id_configured_unverified',
+    status: 'ready',
     hasClientId: true,
     isClientIdFormatValid: true,
     clientId: rawValue,
     maskedClientId: maskGoogleClientId(rawValue),
     plannedInitialScopes: GOOGLE_INITIAL_IDENTITY_SCOPES,
+    driveScope: GOOGLE_DRIVE_APPDATA_SCOPE,
     diagnosticMessageVi:
-      'Đã phát hiện VITE_GOOGLE_CLIENT_ID đúng định dạng chuẩn (chưa xác minh phía Google Cloud). Chế độ Khách vẫn đang hoạt động; tính năng Đăng nhập Google sẽ được kích hoạt ở Phase 03.',
+      'Đã sẵn sàng Đăng nhập Google và Đồng bộ tiến độ tùy chọn qua Google Drive (appDataFolder). Chế độ Khách vẫn luôn khả dụng không bắt buộc đăng nhập.',
     devHint:
-      'Client ID format looks valid, but Google Cloud origins/consent screen still require manual owner verification. GIS is intentionally NOT initialized in Phase 02.',
+      'Google Identity Services ready. Drive permission (drive.appdata) is only requested incrementally after explicit user confirmation.',
     warnings,
   };
 }

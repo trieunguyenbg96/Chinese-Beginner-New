@@ -214,6 +214,32 @@ export function validateUserProgressPayload(
       ? (obj.assessmentRecords as UserProgress['assessmentRecords'])
       : undefined;
 
+  const rawXpEvents =
+    obj.xpEvents &&
+    typeof obj.xpEvents === 'object' &&
+    !Array.isArray(obj.xpEvents)
+      ? (obj.xpEvents as UserProgress['xpEvents'])
+      : undefined;
+
+  const rawFavUpdatedAt =
+    obj.favoriteUpdatedAt &&
+    typeof obj.favoriteUpdatedAt === 'object' &&
+    !Array.isArray(obj.favoriteUpdatedAt)
+      ? (obj.favoriteUpdatedAt as Record<string, string>)
+      : undefined;
+
+  const rawFavRemovedAt =
+    obj.favoriteRemovedAt &&
+    typeof obj.favoriteRemovedAt === 'object' &&
+    !Array.isArray(obj.favoriteRemovedAt)
+      ? (obj.favoriteRemovedAt as Record<string, string>)
+      : undefined;
+
+  const rawPrefsUpdatedAt =
+    typeof obj.preferencesUpdatedAt === 'string' && obj.preferencesUpdatedAt
+      ? obj.preferencesUpdatedAt
+      : undefined;
+
   const progress: UserProgress = {
     version: CURRENT_SCHEMA_VERSION,
     completedLessonIds: mappedCompletedLessonIds,
@@ -231,6 +257,10 @@ export function validateUserProgressPayload(
         ? (obj.version as number)
         : (obj.migratedFromVersion as number | undefined),
     ...(rawAssessmentRecords ? { assessmentRecords: rawAssessmentRecords } : {}),
+    ...(rawXpEvents ? { xpEvents: rawXpEvents } : {}),
+    ...(rawFavUpdatedAt ? { favoriteUpdatedAt: rawFavUpdatedAt } : {}),
+    ...(rawFavRemovedAt ? { favoriteRemovedAt: rawFavRemovedAt } : {}),
+    ...(rawPrefsUpdatedAt ? { preferencesUpdatedAt: rawPrefsUpdatedAt } : {}),
   };
 
   return { valid: true, progress };
@@ -329,6 +359,25 @@ export function awardIdempotentActivityXp(
   }
 
   const nextTodayXp = (current.xpByDate[todayIso] || 0) + xpAmount;
+  const source: 'lesson' | 'review' | 'assessment' | 'activity' =
+    activityId.startsWith('lesson_complete:')
+      ? 'lesson'
+      : activityId.startsWith('review:')
+      ? 'review'
+      : activityId.startsWith('assessment_')
+      ? 'assessment'
+      : 'activity';
+
+  const nextXpEvents = {
+    ...(current.xpEvents || {}),
+    [activityId]: {
+      id: activityId,
+      xp: xpAmount,
+      dateIso: todayIso,
+      recordedAt: new Date().toISOString(),
+      source,
+    },
+  };
 
   const updated: UserProgress = {
     ...current,
@@ -338,6 +387,7 @@ export function awardIdempotentActivityXp(
       [todayIso]: nextTodayXp,
     },
     totalXp: current.totalXp + xpAmount,
+    xpEvents: nextXpEvents,
   };
 
   return { updated, awardedXp: xpAmount };
@@ -399,13 +449,19 @@ export function recordItemReview(
   todayIso: string = getLocalCalendarDate()
 ): { updated: UserProgress; awardedXp: number } {
   const prevReview = current.reviewStates[itemId];
-  const nextReview = calculateNextReviewState(
+  const computedReview = calculateNextReviewState(
     prevReview,
     itemId,
     itemType,
     rating,
     todayIso
   );
+  const nextReview = {
+    ...computedReview,
+    revision: (prevReview?.revision ?? prevReview?.repetitions ?? 0) + 1,
+    historyCount: (prevReview?.historyCount ?? prevReview?.repetitions ?? 0) + 1,
+    updatedAt: new Date().toISOString(),
+  };
 
   const reviewActivityKey = `review:${itemId}:${todayIso}`;
   const { updated: afterXp, awardedXp } = awardIdempotentActivityXp(

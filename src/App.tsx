@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Home,
   Map,
@@ -23,8 +23,15 @@ import {
   PanelLeftOpen,
   VolumeX,
   ClipboardCheck,
+  User,
 } from 'lucide-react';
+import { AccountSidebarCard, UserAvatar } from './components/AccountSidebarCard';
 import { AssessmentsView } from './components/AssessmentsView';
+import {
+  DriveConsentModal,
+  LoginModal,
+  MigrationConfirmModal,
+} from './components/AuthAccountModal';
 import { ConversationsView } from './components/ConversationsView';
 import { CurriculumView } from './components/CurriculumView';
 import { DashboardView } from './components/DashboardView';
@@ -38,16 +45,42 @@ import { ReviewView } from './components/ReviewView';
 import { SentenceBuilderView } from './components/SentenceBuilderView';
 import { SettingsView } from './components/SettingsView';
 import { VocabularyView } from './components/VocabularyView';
+import { evaluateGoogleAuthReadiness } from './config/googleAuthConfig';
 import { validateCurriculumIntegrity } from './data/curriculumData';
+import {
+  createDefaultAccountSyncMeta,
+  loadAccountSyncMeta,
+  loadLocalRecoverySnapshots,
+  loadProgressForNamespace,
+  saveAccountSyncMeta,
+  saveProgressForNamespace,
+} from './services/accountStorageService';
 import { audioService, AudioSystemStatus } from './services/audioService';
+import { cloudSyncService, CloudSyncError } from './services/cloudSyncService';
+import {
+  authorizeGoogleDriveAppData,
+  clearInMemoryDriveToken,
+  GoogleAuthError,
+  hasInMemoryDriveToken,
+  restoreSavedGoogleProfileSession,
+  signInWithGoogleIdentity,
+  signOutGoogleSession,
+} from './services/googleAuthService';
 import {
   awardIdempotentActivityXp,
   createDefaultUserProgress,
-  loadUserProgress,
   markLessonCompleted,
   recordItemReview,
-  saveUserProgress,
 } from './services/storageService';
+import {
+  AccountSyncMeta,
+  APP_RELEASE_VERSION,
+  CloudSyncStatusCode,
+  GoogleAccountProfile,
+  LocalRecoverySnapshot,
+  MigrationDecision,
+  MigrationPlan,
+} from './types/authSync';
 import {
   AssessmentRecord,
   NavigationTab,
@@ -112,10 +145,65 @@ function safeUpdateBrowserPath(targetPath: string): void {
   }
 }
 
+const SYNC_DEBOUNCE_MS = 2500;
+
+function deriveSyncStatus(
+  account: GoogleAccountProfile | null,
+  meta: AccountSyncMeta
+): CloudSyncStatusCode {
+  if (!account || !meta.driveEnabled) {
+    return 'disconnected';
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'offline';
+  }
+  if (!hasInMemoryDriveToken(account.sub)) {
+    return 'reauth_required';
+  }
+  if (meta.dirty) {
+    return 'pending';
+  }
+  return 'synced';
+}
+
 export default function App() {
-  const [progress, setProgress] = useState<UserProgress>(() =>
-    loadUserProgress()
+  const googleAuthReadiness = evaluateGoogleAuthReadiness();
+
+  const [activeAccount, setActiveAccount] = useState<GoogleAccountProfile | null>(
+    () => restoreSavedGoogleProfileSession()
   );
+  const [progress, setProgress] = useState<UserProgress>(() =>
+    loadProgressForNamespace(restoreSavedGoogleProfileSession()?.sub ?? null)
+  );
+  const [syncMeta, setSyncMeta] = useState<AccountSyncMeta>(() => {
+    const restored = restoreSavedGoogleProfileSession();
+    return restored
+      ? loadAccountSyncMeta(restored.sub)
+      : createDefaultAccountSyncMeta();
+  });
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatusCode>(() => {
+    const restored = restoreSavedGoogleProfileSession();
+    const meta = restored
+      ? loadAccountSyncMeta(restored.sub)
+      : createDefaultAccountSyncMeta();
+    return deriveSyncStatus(restored, meta);
+  });
+  const [syncFeedbackVi, setSyncFeedbackVi] = useState<string | null>(null);
+  const [recoverySnapshots, setRecoverySnapshots] = useState<
+    LocalRecoverySnapshot[]
+  >(() => loadLocalRecoverySnapshots(restoreSavedGoogleProfileSession()?.sub ?? null));
+
+  // Auth & Cloud Sync modal state
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [driveConsentOpen, setDriveConsentOpen] = useState(false);
+  const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authErrorVi, setAuthErrorVi] = useState<string | null>(null);
+  const [driveConsentErrorVi, setDriveConsentErrorVi] = useState<string | null>(
+    null
+  );
+  const [migrationErrorVi, setMigrationErrorVi] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
   const [activeLegalPage, setActiveLegalPage] = useState<LegalPageRoute>(() =>
     typeof window !== 'undefined'
@@ -129,6 +217,188 @@ export default function App() {
     audioService.getStatus()
   );
   const [audioNoticeDismissed, setAudioNoticeDismissed] = useState(false);
+
+  // Refs to keep debounced sync & window event listeners fresh without stale closures
+  const activeAccountRef = useRef<GoogleAccountProfile | null>(activeAccount);
+  const progressRef = useRef<UserProgress>(progress);
+  const syncMetaRef = useRef<AccountSyncMeta>(syncMeta);
+  const debounceTimerRef = useRef<number | null>(null);
+
+  activeAccountRef.current = activeAccount;
+  progressRef.current = progress;
+  syncMetaRef.current = syncMeta;
+
+  const cancelPendingDebouncedSync = useCallback(() => {
+    if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshRecoverySnapshots = useCallback((accountSub: string | null) => {
+    setRecoverySnapshots(loadLocalRecoverySnapshots(accountSub));
+  }, []);
+
+  const runCloudSync = useCallback(
+    async (options?: { forceUpload?: boolean; reason?: string }) => {
+      const account = activeAccountRef.current;
+      const meta = syncMetaRef.current;
+      const currentProgress = progressRef.current;
+
+      if (!account || !meta.driveEnabled) {
+        setSyncStatus('disconnected');
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      if (!hasInMemoryDriveToken(account.sub)) {
+        setSyncStatus('reauth_required');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      setSyncFeedbackVi(null);
+
+      const res = await cloudSyncService.syncAccountProgress(
+        account.sub,
+        currentProgress,
+        options
+      );
+
+      // Guard against account switches while sync was in-flight
+      if (activeAccountRef.current?.sub !== account.sub) {
+        return;
+      }
+
+      syncMetaRef.current = res.meta;
+      setSyncMeta(res.meta);
+      setSyncStatus(res.status);
+      refreshRecoverySnapshots(account.sub);
+
+      if (res.ok && res.progress) {
+        progressRef.current = res.progress;
+        setProgress(res.progress);
+        if (res.hadConflict) {
+          setSyncFeedbackVi(
+            'Đã gộp tiến độ từ nhiều thiết bị và lưu bản sao lưu khôi phục cục bộ cho thẻ SRS xung đột.'
+          );
+        }
+      } else if (!res.ok && res.messageVi) {
+        setSyncFeedbackVi(res.messageVi);
+      }
+    },
+    [refreshRecoverySnapshots]
+  );
+
+  const scheduleDebouncedSync = useCallback(
+    (reason: string) => {
+      if (typeof window === 'undefined') return;
+      cancelPendingDebouncedSync();
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        void runCloudSync({ reason });
+      }, SYNC_DEBOUNCE_MS);
+    },
+    [cancelPendingDebouncedSync, runCloudSync]
+  );
+
+  /**
+   * Local-first progress mutation pipeline:
+   * 1) Updates UI state and writes immediately to the active namespace (Guest OR Google sub).
+   * 2) If signed in with Drive enabled, persists `dirty = true` and schedules a debounced sync.
+   */
+  const commitProgressMutation = useCallback(
+    (updater: (prev: UserProgress) => UserProgress, reason: string) => {
+      const prev = progressRef.current;
+      const next = updater(prev);
+      if (next === prev) return;
+
+      progressRef.current = next;
+      setProgress(next);
+
+      const account = activeAccountRef.current;
+      saveProgressForNamespace(account?.sub ?? null, next);
+
+      if (account && syncMetaRef.current.driveEnabled) {
+        const nextMeta: AccountSyncMeta = {
+          ...syncMetaRef.current,
+          dirty: true,
+          pendingReason: reason,
+        };
+        syncMetaRef.current = nextMeta;
+        setSyncMeta(nextMeta);
+        saveAccountSyncMeta(account.sub, nextMeta);
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setSyncStatus('offline');
+        } else if (!hasInMemoryDriveToken(account.sub)) {
+          setSyncStatus('reauth_required');
+        } else {
+          setSyncStatus('pending');
+          scheduleDebouncedSync(reason);
+        }
+      }
+    },
+    [scheduleDebouncedSync]
+  );
+
+  // Clean up pending debounce timer on unmount
+  useEffect(() => {
+    return () => cancelPendingDebouncedSync();
+  }, [cancelPendingDebouncedSync]);
+
+  // Multi-device foreground & network reconnect sync triggers
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const account = activeAccountRef.current;
+      const meta = syncMetaRef.current;
+      if (!account || !meta.driveEnabled) return;
+      if (navigator.onLine === false) {
+        setSyncStatus('offline');
+        return;
+      }
+      if (hasInMemoryDriveToken(account.sub)) {
+        void runCloudSync({ reason: 'tab_visible' });
+      } else {
+        setSyncStatus('reauth_required');
+      }
+    };
+
+    const handleOnline = () => {
+      const account = activeAccountRef.current;
+      const meta = syncMetaRef.current;
+      if (!account || !meta.driveEnabled) return;
+      if (hasInMemoryDriveToken(account.sub)) {
+        void runCloudSync({ reason: 'network_online' });
+      } else {
+        setSyncStatus('reauth_required');
+      }
+    };
+
+    const handleOffline = () => {
+      const account = activeAccountRef.current;
+      const meta = syncMetaRef.current;
+      if (!account || !meta.driveEnabled) return;
+      cancelPendingDebouncedSync();
+      setSyncStatus('offline');
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [cancelPendingDebouncedSync, runCloudSync]);
 
   // Sync /privacy and /terms with browser back/forward navigation
   useEffect(() => {
@@ -152,11 +422,6 @@ export default function App() {
       console.warn('Curriculum validation warnings:', integrity.warnings);
     }
   }, []);
-
-  // Persist user progress whenever it changes
-  useEffect(() => {
-    saveUserProgress(progress);
-  }, [progress]);
 
   // Sync light/dark theme class on <html>
   useEffect(() => {
@@ -245,71 +510,92 @@ export default function App() {
   };
 
   const handleCompleteLesson = (lessonId: string, vocabIds: string[]) => {
-    setProgress((prev) => {
-      const { updated } = markLessonCompleted(
-        prev,
-        lessonId,
-        vocabIds,
-        getLocalCalendarDate()
-      );
-      return updated;
-    });
+    commitProgressMutation(
+      (prev) =>
+        markLessonCompleted(prev, lessonId, vocabIds, getLocalCalendarDate())
+          .updated,
+      'lesson_complete'
+    );
   };
 
   const handleAwardActivityXp = (activityId: string, xpAmount: number) => {
-    setProgress((prev) => {
-      const { updated } = awardIdempotentActivityXp(
-        prev,
-        activityId,
-        xpAmount,
-        getLocalCalendarDate()
-      );
-      return updated;
-    });
+    commitProgressMutation(
+      (prev) =>
+        awardIdempotentActivityXp(
+          prev,
+          activityId,
+          xpAmount,
+          getLocalCalendarDate()
+        ).updated,
+      'activity_xp'
+    );
   };
 
   const handleToggleFavoriteVocab = (vocabId: string) => {
-    setProgress((prev) => {
+    const nowIso = new Date().toISOString();
+    commitProgressMutation((prev) => {
       const exists = prev.favoriteVocabIds.includes(vocabId);
       const nextFavs = exists
         ? prev.favoriteVocabIds.filter((id) => id !== vocabId)
         : [...prev.favoriteVocabIds, vocabId];
+
+      const nextUpdatedAt = { ...(prev.favoriteUpdatedAt || {}) };
+      const nextRemovedAt = { ...(prev.favoriteRemovedAt || {}) };
+
+      if (exists) {
+        nextRemovedAt[vocabId] = nowIso;
+      } else {
+        nextUpdatedAt[vocabId] = nowIso;
+      }
+
       return {
         ...prev,
         favoriteVocabIds: nextFavs,
+        favoriteUpdatedAt: nextUpdatedAt,
+        favoriteRemovedAt: nextRemovedAt,
       };
-    });
+    }, 'favorite_toggle');
   };
 
   const handleAddVocabToReviewQueue = (vocabId: string) => {
-    const nowIso = getLocalCalendarDate();
-    setProgress((prev) => {
+    const today = getLocalCalendarDate();
+    const nowIso = new Date().toISOString();
+    commitProgressMutation((prev) => {
       if (prev.reviewStates[vocabId]) return prev;
       return {
         ...prev,
         reviewStates: {
           ...prev.reviewStates,
-          [vocabId]: createInitialReviewState(vocabId, 'vocab', nowIso),
+          [vocabId]: {
+            ...createInitialReviewState(vocabId, 'vocab', today),
+            revision: 1,
+            historyCount: 0,
+            updatedAt: nowIso,
+          },
         },
       };
-    });
+    }, 'review_queue_add');
   };
 
   const handleSeedStarterReviewSet = (vocabIds: string[]) => {
-    const nowIso = getLocalCalendarDate();
-    setProgress((prev) => {
+    const today = getLocalCalendarDate();
+    const nowIso = new Date().toISOString();
+    commitProgressMutation((prev) => {
       const nextStates = { ...prev.reviewStates };
       for (const id of vocabIds) {
+        const existing = nextStates[id];
         nextStates[id] = {
-          ...(nextStates[id] || createInitialReviewState(id, 'vocab', nowIso)),
-          dueDateIso: nowIso,
+          ...(existing || createInitialReviewState(id, 'vocab', today)),
+          dueDateIso: today,
+          revision: (existing?.revision ?? 0) + 1,
+          updatedAt: nowIso,
         };
       }
       return {
         ...prev,
         reviewStates: nextStates,
       };
-    });
+    }, 'review_seed');
   };
 
   const handleRateReviewItem = (
@@ -317,35 +603,36 @@ export default function App() {
     itemType: 'vocab' | 'exercise',
     rating: ReviewRating
   ) => {
-    setProgress((prev) => {
-      const { updated } = recordItemReview(
-        prev,
-        itemId,
-        itemType,
-        rating,
-        getLocalCalendarDate()
-      );
-      return updated;
-    });
+    commitProgressMutation(
+      (prev) =>
+        recordItemReview(prev, itemId, itemType, rating, getLocalCalendarDate())
+          .updated,
+      'srs_review'
+    );
   };
 
   const handleUpdatePreferences = (nextPrefs: Partial<UserPreferences>) => {
-    setProgress((prev) => ({
-      ...prev,
-      preferences: {
-        ...prev.preferences,
-        ...nextPrefs,
-      },
-    }));
+    const nowIso = new Date().toISOString();
+    commitProgressMutation(
+      (prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          ...nextPrefs,
+        },
+        preferencesUpdatedAt: nowIso,
+      }),
+      'preferences'
+    );
   };
 
   const handleImportProgress = (imported: UserProgress) => {
-    setProgress(imported);
+    commitProgressMutation(() => imported, 'json_import');
   };
 
   const handleSaveAssessmentRecord = (record: AssessmentRecord) => {
     const today = getLocalCalendarDate();
-    setProgress((prev) => {
+    commitProgressMutation((prev) => {
       const xpToAward = record.passed ? 40 : 20;
       const activityKey = record.passed
         ? `assessment_pass:${record.assessmentId}`
@@ -363,14 +650,321 @@ export default function App() {
           [record.assessmentId]: record,
         },
       };
-    });
+    }, 'assessment_complete');
   };
 
   const handleResetProgress = () => {
     audioService.stop();
+    cancelPendingDebouncedSync();
     const fresh = createDefaultUserProgress();
+    progressRef.current = fresh;
     setProgress(fresh);
+    saveProgressForNamespace(activeAccountRef.current?.sub ?? null, fresh);
     setSelectedLessonId(null);
+    setSyncFeedbackVi(
+      'Đã đặt lại dữ liệu học tập cục bộ trên thiết bị này. Bản sao lưu trên Google Drive (nếu có) không bị xóa tự động.'
+    );
+  };
+
+  // --- Phase 03: Google Authentication & Google Drive Sync Handlers ---
+
+  const handleOpenLoginModal = () => {
+    setAuthErrorVi(null);
+    setLoginModalOpen(true);
+  };
+
+  const handleSignInWithGoogle = async () => {
+    setAuthBusy(true);
+    setAuthErrorVi(null);
+    try {
+      const profile = await signInWithGoogleIdentity();
+      cancelPendingDebouncedSync();
+
+      // Switch strictly to this Google account's isolated namespace
+      // (without writing an empty default to localStorage so Guest migration can be offered explicitly)
+      const acctProgress = loadProgressForNamespace(profile.sub);
+      const acctMeta = loadAccountSyncMeta(profile.sub);
+
+      activeAccountRef.current = profile;
+      progressRef.current = acctProgress;
+      syncMetaRef.current = acctMeta;
+
+      setActiveAccount(profile);
+      setProgress(acctProgress);
+      setSyncMeta(acctMeta);
+      setSyncStatus(deriveSyncStatus(profile, acctMeta));
+      setSyncFeedbackVi(null);
+      refreshRecoverySnapshots(profile.sub);
+      setLoginModalOpen(false);
+
+      // Step 2 (Separated incremental authorization): ask user before Drive scope
+      if (!acctMeta.driveEnabled) {
+        setDriveConsentErrorVi(null);
+        setDriveConsentOpen(true);
+      } else {
+        setSyncFeedbackVi(
+          'Đã đăng nhập Google. Bấm "Cấp lại quyền Google Drive" khi bạn muốn đồng bộ dữ liệu đám mây trong phiên này.'
+        );
+      }
+    } catch (err) {
+      if (err instanceof GoogleAuthError) {
+        setAuthErrorVi(err.messageVi);
+      } else {
+        setAuthErrorVi('Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const authorizeDriveAndProceed = async (
+    account: GoogleAccountProfile,
+    fromPreConsentModal: boolean
+  ) => {
+    setAuthBusy(true);
+    setDriveConsentErrorVi(null);
+    setMigrationErrorVi(null);
+    setSyncFeedbackVi(null);
+
+    try {
+      await authorizeGoogleDriveAppData(account, {
+        forceConsent: fromPreConsentModal,
+      });
+
+      setDriveConsentOpen(false);
+      const currentMeta = loadAccountSyncMeta(account.sub);
+
+      if (!currentMeta.migrationCompleted) {
+        setSyncStatus('syncing');
+        const plan = await cloudSyncService.inspectMigrationPlan(
+          account.sub,
+          progressRef.current
+        );
+
+        if (plan.scenario === 'both_empty') {
+          const res = await cloudSyncService.executeMigrationDecision(
+            account.sub,
+            plan,
+            'upload_local'
+          );
+          if (res.progress) {
+            progressRef.current = res.progress;
+            setProgress(res.progress);
+          }
+          syncMetaRef.current = res.meta;
+          setSyncMeta(res.meta);
+          setSyncStatus(res.status);
+          refreshRecoverySnapshots(account.sub);
+          setSyncFeedbackVi('Đã bật đồng bộ Google Drive thành công.');
+        } else {
+          setMigrationPlan(plan);
+          setSyncStatus('pending');
+        }
+      } else {
+        const enabledMeta: AccountSyncMeta = {
+          ...currentMeta,
+          driveEnabled: true,
+        };
+        syncMetaRef.current = enabledMeta;
+        setSyncMeta(enabledMeta);
+        saveAccountSyncMeta(account.sub, enabledMeta);
+        await runCloudSync({ reason: 'drive_reauth' });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof GoogleAuthError || err instanceof CloudSyncError
+          ? err.messageVi
+          : 'Không thể kết nối Google Drive lúc này. Bạn vẫn có thể tiếp tục học cục bộ bình thường.';
+
+      if (fromPreConsentModal) {
+        setDriveConsentErrorVi(msg);
+      } else {
+        setSyncFeedbackVi(msg);
+        setSyncStatus(deriveSyncStatus(account, syncMetaRef.current));
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEnableOrReauthDrive = () => {
+    const account = activeAccountRef.current;
+    if (!account) {
+      handleOpenLoginModal();
+      return;
+    }
+    if (!syncMetaRef.current.driveEnabled) {
+      setDriveConsentErrorVi(null);
+      setDriveConsentOpen(true);
+      return;
+    }
+    void authorizeDriveAndProceed(account, false);
+  };
+
+  const handleConfirmDriveConsent = () => {
+    const account = activeAccountRef.current;
+    if (!account) return;
+    void authorizeDriveAndProceed(account, true);
+  };
+
+  const handleDeferDriveConsent = () => {
+    setDriveConsentOpen(false);
+    setDriveConsentErrorVi(null);
+    setSyncFeedbackVi(
+      'Bạn đã chọn bật đồng bộ Google Drive sau. Tiến độ vẫn được lưu cục bộ trên thiết bị này.'
+    );
+  };
+
+  const handleSelectMigrationDecision = async (decision: MigrationDecision) => {
+    const account = activeAccountRef.current;
+    if (!account || !migrationPlan) return;
+
+    setAuthBusy(true);
+    setMigrationErrorVi(null);
+    setSyncStatus('syncing');
+
+    try {
+      const res = await cloudSyncService.executeMigrationDecision(
+        account.sub,
+        migrationPlan,
+        decision
+      );
+      if (res.progress) {
+        progressRef.current = res.progress;
+        setProgress(res.progress);
+      }
+      syncMetaRef.current = res.meta;
+      setSyncMeta(res.meta);
+      setSyncStatus(res.status);
+      refreshRecoverySnapshots(account.sub);
+      setMigrationPlan(null);
+      setSyncFeedbackVi(
+        res.hadConflict
+          ? 'Đã hoàn tất gộp và đồng bộ lên Google Drive (kèm bản sao lưu cục bộ cho thẻ SRS xung đột).'
+          : 'Đã hoàn tất đồng bộ tiến độ với Google Drive.'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof CloudSyncError
+          ? err.messageVi
+          : 'Không thể hoàn tất đồng bộ dữ liệu. Dữ liệu cục bộ của bạn vẫn an toàn.';
+      setMigrationErrorVi(msg);
+      setSyncStatus('error');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCancelMigration = () => {
+    setMigrationPlan(null);
+    setMigrationErrorVi(null);
+    setSyncStatus(deriveSyncStatus(activeAccountRef.current, syncMetaRef.current));
+    setSyncFeedbackVi(
+      'Đã hủy bước di trú ban đầu. Bạn có thể bấm "Bật đồng bộ Google Drive" bất cứ lúc nào.'
+    );
+  };
+
+  const handleSyncNow = () => {
+    const account = activeAccountRef.current;
+    if (!account) {
+      handleOpenLoginModal();
+      return;
+    }
+    if (!syncMetaRef.current.driveEnabled) {
+      setDriveConsentErrorVi(null);
+      setDriveConsentOpen(true);
+      return;
+    }
+    if (!hasInMemoryDriveToken(account.sub)) {
+      void authorizeDriveAndProceed(account, false);
+      return;
+    }
+    cancelPendingDebouncedSync();
+    void runCloudSync({ reason: 'manual_sync' });
+  };
+
+  const handleDisconnectDrive = () => {
+    const account = activeAccountRef.current;
+    if (!account) return;
+    cancelPendingDebouncedSync();
+    clearInMemoryDriveToken({ revokeRemote: true });
+
+    const nextMeta: AccountSyncMeta = {
+      ...syncMetaRef.current,
+      driveEnabled: false,
+      dirty: false,
+      pendingReason: null,
+    };
+    syncMetaRef.current = nextMeta;
+    setSyncMeta(nextMeta);
+    saveAccountSyncMeta(account.sub, nextMeta);
+    setSyncStatus('disconnected');
+    setSyncFeedbackVi(
+      'Đã ngắt kết nối Google Drive. Tiến độ học tập cục bộ trên thiết bị này vẫn được giữ nguyên.'
+    );
+  };
+
+  const handleSignOut = () => {
+    audioService.stop();
+    cancelPendingDebouncedSync();
+    signOutGoogleSession();
+
+    const guestProgress = loadProgressForNamespace(null);
+    const defaultMeta = createDefaultAccountSyncMeta();
+
+    activeAccountRef.current = null;
+    progressRef.current = guestProgress;
+    syncMetaRef.current = defaultMeta;
+
+    setActiveAccount(null);
+    setProgress(guestProgress);
+    setSyncMeta(defaultMeta);
+    setSyncStatus('disconnected');
+    setSyncFeedbackVi(null);
+    setDriveConsentOpen(false);
+    setMigrationPlan(null);
+    setSelectedLessonId(null);
+    refreshRecoverySnapshots(null);
+  };
+
+  const handleDeleteCloudData = async () => {
+    const account = activeAccountRef.current;
+    if (!account) return;
+
+    setAuthBusy(true);
+    setSyncFeedbackVi(null);
+    try {
+      if (!hasInMemoryDriveToken(account.sub)) {
+        await authorizeGoogleDriveAppData(account, { forceConsent: false });
+      }
+      cancelPendingDebouncedSync();
+      const res = await cloudSyncService.deleteAllCloudProgress(account.sub);
+      clearInMemoryDriveToken({ revokeRemote: false });
+
+      syncMetaRef.current = res.meta;
+      setSyncMeta(res.meta);
+      setSyncStatus('disconnected');
+      setSyncFeedbackVi(
+        res.deletedCount > 0
+          ? 'Đã xóa dữ liệu tiến độ trên Google Drive và tắt đồng bộ. Dữ liệu học tập cục bộ của bạn vẫn được giữ nguyên.'
+          : 'Không tìm thấy tệp tiến độ trên Google Drive; đã tắt đồng bộ cho tài khoản này.'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof GoogleAuthError || err instanceof CloudSyncError
+          ? err.messageVi
+          : 'Không thể xóa dữ liệu đám mây lúc này. Vui lòng thử lại.';
+      setSyncFeedbackVi(msg);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRestoreRecoverySnapshot = (snapshot: LocalRecoverySnapshot) => {
+    commitProgressMutation(() => snapshot.progress, 'recovery_restore');
+    setSyncFeedbackVi(
+      `Đã khôi phục thành công bản sao lưu "${snapshot.labelVi}" (${snapshot.progress.completedLessonIds.length} bài, ${snapshot.progress.totalXp} XP).`
+    );
   };
 
   const primaryFiveNav = NAV_ITEMS.filter((item) => item.isPrimaryFive);
@@ -530,12 +1124,25 @@ export default function App() {
           </nav>
         </div>
 
-        {/* 3. Sidebar Footer (Pinned Inside Viewport Bottom): Real Streak, Today XP & Quick Theme Switch */}
+        {/* 3. Sidebar Footer (Pinned Inside Viewport Bottom): Account Card, Real Streak, Today XP & Quick Theme Switch */}
         <div
           className={`shrink-0 border-t border-stone-200 dark:border-slate-800 space-y-2.5 ${
-            isSidebarCollapsed ? 'px-3 py-3' : 'px-5 py-3.5'
+            isSidebarCollapsed ? 'px-3 py-3' : 'px-4 py-3'
           }`}
         >
+          <AccountSidebarCard
+            collapsed={isSidebarCollapsed}
+            account={activeAccount}
+            loginEnabled={googleAuthReadiness.loginEnabled}
+            syncStatus={syncStatus}
+            lastSyncedAt={syncMeta.lastSyncedAt}
+            driveEnabled={syncMeta.driveEnabled}
+            onOpenLogin={handleOpenLoginModal}
+            onEnableOrReauthDrive={handleEnableOrReauthDrive}
+            onSyncNow={handleSyncNow}
+            onSignOut={handleSignOut}
+          />
+
           {!isSidebarCollapsed ? (
             <div className="px-1 space-y-1 text-xs text-stone-600 dark:text-slate-400 tabular-nums">
               <div className="flex items-center justify-between gap-2">
@@ -577,7 +1184,7 @@ export default function App() {
                 ? 'Chuyển sang giao diện Sáng'
                 : 'Chuyển sang giao diện Tối'
             }
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[38px] text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
           >
             {progress.preferences.theme === 'dark' ? (
               <>
@@ -611,10 +1218,32 @@ export default function App() {
             </span>
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-semibold text-stone-600 dark:text-slate-300 tabular-nums hidden sm:inline">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-xs font-semibold text-stone-600 dark:text-slate-300 tabular-nums hidden sm:inline mr-1">
               {todayXp}/{progress.preferences.dailyGoalXp} XP · {streakDays} ngày
             </span>
+
+            {activeAccount ? (
+              <button
+                type="button"
+                onClick={() => handleNavigate('settings')}
+                aria-label="Quản lý tài khoản Google và đồng bộ"
+                title={`${activeAccount.name} (${activeAccount.email})`}
+                className="p-1 min-h-[40px] min-w-[40px] rounded-xl hover:bg-stone-100 dark:hover:bg-slate-800 flex items-center justify-center"
+              >
+                <UserAvatar account={activeAccount} sizeClass="w-7 h-7" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleOpenLoginModal}
+                aria-label="Đăng nhập với Google"
+                title="Đăng nhập với Google"
+                className="p-2.5 min-h-[40px] min-w-[40px] rounded-xl text-[#059669] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 flex items-center justify-center"
+              >
+                <User className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -815,6 +1444,19 @@ export default function App() {
                   onImportProgress={handleImportProgress}
                   onResetProgress={handleResetProgress}
                   onOpenLegalPage={handleOpenLegalPage}
+                  activeAccount={activeAccount}
+                  syncMeta={syncMeta}
+                  syncStatus={syncStatus}
+                  syncFeedbackVi={syncFeedbackVi}
+                  recoverySnapshots={recoverySnapshots}
+                  isCloudActionBusy={authBusy}
+                  onOpenLoginModal={handleOpenLoginModal}
+                  onEnableOrReauthDrive={handleEnableOrReauthDrive}
+                  onSyncNow={handleSyncNow}
+                  onDisconnectDrive={handleDisconnectDrive}
+                  onSignOut={handleSignOut}
+                  onDeleteCloudData={handleDeleteCloudData}
+                  onRestoreRecoverySnapshot={handleRestoreRecoverySnapshot}
                 />
               )}
             </>
@@ -824,7 +1466,7 @@ export default function App() {
         {/* Quiet Footer */}
         <footer className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 border-t border-stone-200/80 dark:border-slate-800/80 text-xs text-stone-500 dark:text-slate-400 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span>
-            Chinese Beginner <span className="font-mono text-[11px] opacity-80">v1.0.0-beta</span> · Tiếng Trung giản thể &amp; Hanyu Pinyin cho người Việt mới bắt đầu
+            Chinese Beginner <span className="font-mono text-[11px] opacity-80">{APP_RELEASE_VERSION}</span> · Tiếng Trung giản thể &amp; Hanyu Pinyin cho người Việt mới bắt đầu
           </span>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <a
@@ -894,6 +1536,40 @@ export default function App() {
           );
         })}
       </nav>
+
+      {/* Phase 03: Google Login, Incremental Drive Consent & Migration Confirmation Modals */}
+      <LoginModal
+        open={loginModalOpen}
+        readiness={googleAuthReadiness}
+        isLoading={authBusy}
+        errorVi={authErrorVi}
+        onSignInWithGoogle={() => void handleSignInWithGoogle()}
+        onContinueAsGuest={() => {
+          setLoginModalOpen(false);
+          setAuthErrorVi(null);
+        }}
+        onOpenLegalPage={handleOpenLegalPage}
+      />
+
+      <DriveConsentModal
+        open={driveConsentOpen}
+        isAuthorizing={authBusy}
+        errorVi={driveConsentErrorVi}
+        accountEmail={activeAccount?.email}
+        onAllowSync={handleConfirmDriveConsent}
+        onDefer={handleDeferDriveConsent}
+      />
+
+      <MigrationConfirmModal
+        plan={migrationPlan}
+        accountEmail={activeAccount?.email}
+        isBusy={authBusy}
+        errorVi={migrationErrorVi}
+        onSelectDecision={(decision) =>
+          void handleSelectMigrationDecision(decision)
+        }
+        onCancel={handleCancelMigration}
+      />
     </div>
   );
 }

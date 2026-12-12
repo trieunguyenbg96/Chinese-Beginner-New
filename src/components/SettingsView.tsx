@@ -17,6 +17,13 @@ import {
   Info,
   ExternalLink,
   FileText,
+  Cloud,
+  CloudOff,
+  LogOut,
+  Unlink,
+  History,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { evaluateGoogleAuthReadiness } from '../config/googleAuthConfig';
 import {
@@ -42,11 +49,22 @@ import {
   validateUserProgressPayload,
 } from '../services/storageService';
 import {
+  AccountSyncMeta,
+  APP_RELEASE_VERSION,
+  CLOUD_PROGRESS_FILENAME,
+  CLOUD_SYNC_STATUS_LABELS_VI,
+  CloudSyncStatusCode,
+  GoogleAccountProfile,
+  LocalRecoverySnapshot,
+} from '../types/authSync';
+import {
   AudioSourcePriority,
   UserPreferences,
   UserProgress,
   VoiceInitStatus,
 } from '../types/curriculum';
+import { formatSyncTimestampVi, UserAvatar } from './AccountSidebarCard';
+import { GoogleLogoSvg } from './AuthAccountModal';
 
 interface SettingsViewProps {
   progress: UserProgress;
@@ -54,6 +72,19 @@ interface SettingsViewProps {
   onImportProgress: (imported: UserProgress) => void;
   onResetProgress: () => void;
   onOpenLegalPage?: (page: 'privacy' | 'terms') => void;
+  activeAccount: GoogleAccountProfile | null;
+  syncMeta: AccountSyncMeta;
+  syncStatus: CloudSyncStatusCode;
+  syncFeedbackVi: string | null;
+  recoverySnapshots: LocalRecoverySnapshot[];
+  isCloudActionBusy: boolean;
+  onOpenLoginModal: () => void;
+  onEnableOrReauthDrive: () => void;
+  onSyncNow: () => void;
+  onDisconnectDrive: () => void;
+  onSignOut: () => void;
+  onDeleteCloudData: () => Promise<void>;
+  onRestoreRecoverySnapshot: (snapshot: LocalRecoverySnapshot) => void;
 }
 
 const TEST_HANZI_PHRASE = '你好！我正在学习汉语。';
@@ -94,6 +125,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onImportProgress,
   onResetProgress,
   onOpenLegalPage,
+  activeAccount,
+  syncMeta,
+  syncStatus,
+  syncFeedbackVi,
+  recoverySnapshots,
+  isCloudActionBusy,
+  onOpenLoginModal,
+  onEnableOrReauthDrive,
+  onSyncNow,
+  onDisconnectDrive,
+  onSignOut,
+  onDeleteCloudData,
+  onRestoreRecoverySnapshot,
 }) => {
   const [importJsonText, setImportJsonText] = useState('');
   const [importStatus, setImportStatus] = useState<{
@@ -101,6 +145,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     messageVi: string;
   } | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showDeleteCloudConfirm, setShowDeleteCloudConfirm] = useState(false);
+  const [isDeletingCloud, setIsDeletingCloud] = useState(false);
   const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(() =>
     audioService.getStatus()
   );
@@ -265,18 +311,272 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Header */}
       <div className="space-y-1">
         <h1 className="text-[28px] sm:text-[32px] font-bold text-stone-900 dark:text-slate-100 leading-tight">
-          Cài đặt &amp; Thông tin lộ trình
+          Cài đặt, Tài khoản &amp; Đồng bộ
         </h1>
         <p className="text-[15px] sm:text-base text-stone-600 dark:text-slate-300">
-          Cài đặt phát âm Pinyin tương tác toàn cục, kiểm tra tương thích giọng đọc trên Android/Desktop, mục tiêu XP mỗi ngày, giao diện Sáng/Tối và sao lưu tiến độ học tập.
+          Quản lý đăng nhập Google, đồng bộ tiến độ đa thiết bị qua Google Drive, phát âm Pinyin tương tác, mục tiêu XP và sao lưu JSON.
         </p>
       </div>
 
-      {/* Section 1: Cài đặt phát âm (Pronunciation Settings) */}
+      {/* Section 1: Tài khoản Google & Đồng bộ Đám mây (Google Drive appDataFolder) */}
+      <section
+        id="account-sync-section"
+        className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-5 shadow-2xs scroll-mt-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-1">
+            <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
+              <Cloud className="w-5 h-5 text-[#059669]" aria-hidden="true" />
+              <span>1. Tài khoản Google &amp; Đồng bộ Đám mây</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+              Miễn phí và không bắt buộc đăng nhập. Khi bật đồng bộ, ứng dụng chỉ lưu duy nhất tệp{' '}
+              <code className="font-mono text-[11px]">{CLOUD_PROGRESS_FILENAME}</code> trong thư mục ẩn riêng của ứng dụng (<code>drive.appdata</code>).
+            </p>
+          </div>
+          <span
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+              activeAccount
+                ? 'bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300'
+            }`}
+          >
+            {activeAccount ? 'Đã đăng nhập Google' : 'Chế độ Khách'}
+          </span>
+        </div>
+
+        {!activeAccount ? (
+          <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-4">
+            <div className="space-y-1.5 text-xs sm:text-sm text-stone-700 dark:text-slate-300">
+              <div className="font-bold text-stone-900 dark:text-slate-100">
+                Bạn đang học ở Chế độ Khách (lưu cục bộ trên trình duyệt này)
+              </div>
+              <p className="leading-relaxed">
+                Đăng nhập với Google để đồng bộ bài học, điểm XP, chuỗi học (Streak), từ vựng yêu thích và lịch ôn tập SRS trên nhiều thiết bị. Dữ liệu Khách hiện có sẽ được hỏi xác nhận chuyển lên an toàn (không tự ý ghi đè).
+              </p>
+            </div>
+
+            {!googleAuthReadiness.loginEnabled && (
+              <div className="p-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>{googleAuthReadiness.diagnosticMessageVi}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenLoginModal}
+                className="inline-flex items-center gap-2.5 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold rounded-xl border border-stone-300 dark:border-slate-700 bg-white hover:bg-stone-50 dark:bg-[#131F2E] dark:hover:bg-slate-800 text-stone-900 dark:text-slate-100 shadow-2xs transition-colors"
+              >
+                <GoogleLogoSvg className="w-4 h-4 shrink-0" />
+                <span>Đăng nhập với Google</span>
+              </button>
+              <span className="text-xs text-stone-500 dark:text-slate-400">
+                Miễn phí · Không truy cập tệp cá nhân trên Drive
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Signed-in Profile & Live Sync Status Card */}
+            <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <UserAvatar account={activeAccount} sizeClass="w-12 h-12" />
+                <div className="min-w-0">
+                  <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-slate-100 truncate">
+                    {activeAccount.name}
+                  </div>
+                  <div className="text-xs text-stone-600 dark:text-slate-400 truncate">
+                    {activeAccount.email}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-stone-800 dark:text-slate-200">
+                      {syncStatus === 'syncing' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#059669]" />
+                      ) : syncStatus === 'synced' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] dark:text-emerald-400" />
+                      ) : syncStatus === 'offline' ? (
+                        <CloudOff className="w-3.5 h-3.5 text-stone-500" />
+                      ) : syncStatus === 'reauth_required' || syncStatus === 'error' ? (
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      ) : (
+                        <Cloud className="w-3.5 h-3.5 text-stone-500" />
+                      )}
+                      <span>{CLOUD_SYNC_STATUS_LABELS_VI[syncStatus]}</span>
+                    </span>
+                    <span className="text-stone-500 dark:text-slate-400 tabular-nums">
+                      Đồng bộ lần cuối: {formatSyncTimestampVi(syncMeta.lastSyncedAt)}
+                    </span>
+                    {syncMeta.lastSyncedRevision > 0 && (
+                      <span className="text-[11px] font-mono text-stone-500 dark:text-slate-400">
+                        Rev #{syncMeta.lastSyncedRevision}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!syncMeta.driveEnabled || syncStatus === 'reauth_required' ? (
+                  <button
+                    type="button"
+                    disabled={isCloudActionBusy}
+                    onClick={onEnableOrReauthDrive}
+                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors"
+                  >
+                    <Cloud className="w-4 h-4" />
+                    <span>
+                      {syncStatus === 'reauth_required'
+                        ? 'Cấp lại quyền Google Drive'
+                        : 'Bật đồng bộ Google Drive'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isCloudActionBusy || syncStatus === 'syncing'}
+                    onClick={onSyncNow}
+                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${
+                        syncStatus === 'syncing' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>Đồng bộ ngay</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isCloudActionBusy}
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-white hover:bg-stone-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Đăng xuất</span>
+                </button>
+              </div>
+            </div>
+
+            {syncFeedbackVi && (
+              <div className="p-3.5 rounded-xl border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-900/60 text-xs sm:text-sm text-stone-700 dark:text-slate-300">
+                {syncFeedbackVi}
+              </div>
+            )}
+
+            {/* Account & Cloud Privacy Controls */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {syncMeta.driveEnabled && (
+                <button
+                  type="button"
+                  disabled={isCloudActionBusy}
+                  onClick={onDisconnectDrive}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                  <span>Ngắt kết nối Google Drive (giữ dữ liệu cục bộ)</span>
+                </button>
+              )}
+
+              {syncMeta.driveEnabled && !showDeleteCloudConfirm && (
+                <button
+                  type="button"
+                  disabled={isCloudActionBusy}
+                  onClick={() => setShowDeleteCloudConfirm(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 border border-red-200 dark:border-red-900/70 rounded-xl transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa dữ liệu đám mây trên Google Drive...</span>
+                </button>
+              )}
+            </div>
+
+            {showDeleteCloudConfirm && (
+              <div className="p-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-950/40 space-y-3 text-xs sm:text-sm">
+                <div className="font-bold text-red-950 dark:text-red-200">
+                  Xác nhận xóa vĩnh viễn tệp tiến độ trên Google Drive ({CLOUD_PROGRESS_FILENAME})?
+                </div>
+                <p className="text-red-900/90 dark:text-red-200/90 leading-relaxed">
+                  Hành động này chỉ xóa tệp sao lưu của ứng dụng trên Google Drive và tắt đồng bộ cho tài khoản này. Dữ liệu học tập cục bộ trên thiết bị hiện tại vẫn được giữ nguyên.
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isDeletingCloud}
+                    onClick={async () => {
+                      setIsDeletingCloud(true);
+                      try {
+                        await onDeleteCloudData();
+                        setShowDeleteCloudConfirm(false);
+                      } finally {
+                        setIsDeletingCloud(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-xl transition-colors"
+                  >
+                    {isDeletingCloud && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Xác nhận xóa dữ liệu đám mây</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeletingCloud}
+                    onClick={() => setShowDeleteCloudConfirm(false)}
+                    className="px-4 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl"
+                  >
+                    Hủy bỏ
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <p className="text-[11px] text-stone-500 dark:text-slate-400 leading-relaxed">
+              Bảo mật phiên: Token truy cập Google Drive chỉ lưu trong bộ nhớ RAM của thẻ trình duyệt (không lưu vào localStorage). Khi tải lại trang hoặc token hết hạn, ứng dụng sẽ yêu cầu bạn bấm cấp lại quyền một chạm.
+            </p>
+          </div>
+        )}
+
+        {/* Local Recovery Backups Created Before Migration/Merge/Conflict */}
+        {recoverySnapshots.length > 0 && (
+          <div className="pt-3 border-t border-stone-100 dark:border-slate-800 space-y-2.5">
+            <div className="text-xs font-bold text-stone-800 dark:text-slate-200 flex items-center gap-1.5">
+              <History className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+              <span>Bản sao lưu khôi phục tự động trước khi đồng bộ / gộp ({recoverySnapshots.length})</span>
+            </div>
+            <div className="divide-y divide-stone-100 dark:divide-slate-800 rounded-xl border border-stone-200 dark:border-slate-800 overflow-hidden text-xs">
+              {recoverySnapshots.map((snap) => (
+                <div
+                  key={snap.id}
+                  className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-[#F8F7F2]/70 dark:bg-slate-900/50"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-stone-800 dark:text-slate-200 truncate">
+                      {snap.labelVi}
+                    </div>
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400 tabular-nums">
+                      {formatSyncTimestampVi(snap.createdAt)} · {snap.progress.completedLessonIds.length} bài · {snap.progress.totalXp} XP
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRestoreRecoverySnapshot(snap)}
+                    className="px-3 py-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg transition-colors shrink-0"
+                  >
+                    Khôi phục bản này
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Section 2: Cài đặt phát âm (Pronunciation Settings) */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs">
         <div className="space-y-1">
           <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
-            1. Cài đặt phát âm (Global Interactive Pinyin Audio v1.1)
+            2. Cài đặt phát âm (Global Interactive Pinyin Audio v1.1)
           </h2>
           <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
             Mọi âm tiết, thanh mẫu, vận mẫu, từ ghép và câu ví dụ có hiển thị Pinyin trong ứng dụng đều có thể bấm trực tiếp để nghe phát âm.
@@ -434,7 +734,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-1">
             <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
               <Stethoscope className="w-5 h-5 text-[#059669]" aria-hidden="true" />
-              <span>2. Kiểm tra hệ thống phát âm</span>
+              <span>3. Kiểm tra hệ thống phát âm</span>
             </h2>
             <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
               Chẩn đoán khả năng phát âm tiếng Trung trên trình duyệt và thiết bị hiện tại (hỗ trợ khắc phục trên máy tính bảng / điện thoại Android).
@@ -725,7 +1025,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Section 3: Display & Study Goal Preferences */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs">
         <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
-          3. Tùy chỉnh Giao diện &amp; Mục tiêu học tập
+          4. Tùy chỉnh Giao diện &amp; Mục tiêu học tập
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -855,7 +1155,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-5 shadow-2xs">
         <div className="space-y-1">
           <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
-            4. Sao lưu, Di trú phiên bản &amp; Khôi phục Tiến độ (JSON Export / Import)
+            5. Sao lưu, Di trú phiên bản &amp; Khôi phục Tiến độ (JSON Export / Import)
           </h2>
           <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
             Toàn bộ dữ liệu tiến độ được lưu cục bộ trên trình duyệt (localStorage schema <strong className="font-mono-num">v{CURRENT_SCHEMA_VERSION}</strong>). Khi nâng cấp từ v1 lên v2, hệ thống tự động tạo bản sao lưu an toàn tại khóa <code className="font-mono-num">{BACKUP_V1_STORAGE_KEY}</code> và giữ nguyên tiến độ các bài cũ mà không cộng khống bài mới.
@@ -945,15 +1245,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
             <Info className="w-5 h-5 text-[#059669]" aria-hidden="true" />
-            <span>5. Thông tin Phiên bản Public Beta &amp; Minh bạch Lộ trình</span>
+            <span>6. Thông tin Phiên bản Public Beta &amp; Minh bạch Lộ trình</span>
           </h2>
           <span className="px-2.5 py-1 rounded-lg bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-mono font-bold">
-            v1.0.0-beta (Phase 02)
+            {APP_RELEASE_VERSION} (Phase 03)
           </span>
         </div>
 
         <p className="text-sm sm:text-[15px] text-stone-600 dark:text-slate-300 leading-relaxed">
-          Ứng dụng được xây dựng theo khung tham chiếu <strong>HSK 2.0 (6 cấp)</strong> dành cho người Việt tự học từ số 0: hoàn thiện trọn vẹn <strong>Level 0 (10 bài Pinyin)</strong> và <strong>HSK 1 (15 bài học)</strong>. Các cấp độ HSK 2 (300 từ tích lũy) và HSK 3 (600 từ tích lũy) đang được phát triển cho giai đoạn tiếp theo.
+          Ứng dụng được xây dựng theo khung tham chiếu <strong>HSK 2.0 (6 cấp)</strong> dành cho người Việt tự học từ số 0: hoàn thiện trọn vẹn <strong>Level 0 (10 bài Pinyin)</strong> và <strong>HSK 1 (15 bài học)</strong>, hỗ trợ tùy chọn Đăng nhập Google và đồng bộ tiến độ đa thiết bị qua Google Drive <code>appDataFolder</code>. Các cấp độ HSK 2 (300 từ tích lũy) và HSK 3 (600 từ tích lũy) đang được phát triển cho giai đoạn tiếp theo.
         </p>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -985,14 +1285,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/60 border border-stone-200/80 dark:border-slate-800 space-y-2 text-xs text-stone-700 dark:text-slate-300">
           <div className="font-bold text-stone-900 dark:text-slate-100">
-            Các giới hạn đã biết trong bản Public Beta:
+            Các giới hạn đã biết trong bản Public Beta ({APP_RELEASE_VERSION}):
           </div>
           <ul className="list-disc pl-5 space-y-1 leading-relaxed">
             <li>
-              <strong>Phát âm phụ thuộc TTS của thiết bị/trình duyệt:</strong> Chất lượng giọng đọc zh-CN khác nhau giữa Windows, macOS, iOS và Android (xem mục 2 để chẩn đoán &amp; khắc phục).
+              <strong>Phát âm phụ thuộc TTS của thiết bị/trình duyệt:</strong> Chất lượng giọng đọc zh-CN khác nhau giữa Windows, macOS, iOS và Android (xem mục 3 để chẩn đoán &amp; khắc phục).
             </li>
             <li>
-              <strong>Lưu trữ cục bộ (LocalStorage):</strong> Chưa có tài khoản đăng nhập hay đồng bộ đám mây giữa nhiều thiết bị — vui lòng dùng tính năng <em>Tải xuống tệp sao lưu (.json)</em> ở mục 4 để lưu tiến độ.
+              <strong>Phiên đồng bộ Google Drive an toàn theo bộ nhớ RAM:</strong> Token truy cập Google Drive không lưu trong localStorage nên sẽ cần cấp lại nhanh sau khi tải lại trang hoặc hết hạn (~1 giờ). Đồng bộ dùng kiểm tra phiên bản tối ưu (optimistic merge-retry) chứ không dùng khóa máy chủ nguyên tử.
             </li>
             <li>
               <strong>Đề kiểm tra thực hành:</strong> 3 bộ đề HSK 1 là tài liệu tự đánh giá nguyên bản, không phải đề thi cấp chứng chỉ HSK chính thức.
@@ -1024,15 +1324,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        {/* Google Auth Phase 02 Readiness & Legal Links */}
+        {/* Google Auth Phase 03 Diagnostics & Legal Links */}
         <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/60 border border-stone-200/80 dark:border-slate-800 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold text-stone-900 dark:text-slate-100 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#059669]" aria-hidden="true" />
-              <span>Trạng thái Tài khoản &amp; Chuẩn bị Google OAuth (Phase 02)</span>
+              <span>Cấu hình Google OAuth &amp; Quyền riêng tư (Phase 03)</span>
             </div>
             <span className="px-2 py-0.5 rounded-md bg-stone-200/80 dark:bg-slate-800 text-stone-700 dark:text-slate-300 font-semibold">
-              Chế độ Khách (Guest Mode)
+              {googleAuthReadiness.loginEnabled
+                ? 'Google Identity Services: Sẵn sàng'
+                : 'Chế độ Khách (Guest Mode)'}
             </span>
           </div>
 
@@ -1046,8 +1348,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Biến môi trường VITE_GOOGLE_CLIENT_ID
               </span>
               <span className="font-mono">
-                {googleAuthReadiness.status === 'client_id_configured_unverified'
-                  ? `${googleAuthReadiness.maskedClientId} (hợp lệ cú pháp · chưa bật đăng nhập)`
+                {googleAuthReadiness.status === 'ready'
+                  ? `${googleAuthReadiness.maskedClientId} (hợp lệ · sẵn sàng đăng nhập)`
                   : googleAuthReadiness.status === 'invalid_format'
                   ? 'Định dạng không hợp lệ (đã chuyển an toàn sang Chế độ Khách)'
                   : 'Chưa cấu hình (ứng dụng hoạt động bình thường ở Chế độ Khách)'}
@@ -1055,10 +1357,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <div className="p-2.5 rounded-lg bg-white dark:bg-[#131F2E] border border-stone-200/70 dark:border-slate-800">
               <span className="font-semibold text-stone-800 dark:text-slate-200 block">
-                Phạm vi định danh dự kiến (Phase 03)
+                Phạm vi OAuth tối thiểu (tách biệt 2 bước)
               </span>
               <span className="font-mono">
-                {googleAuthReadiness.plannedInitialScopes.join(', ')} (chưa yêu cầu Google Drive)
+                Bước 1: {googleAuthReadiness.plannedInitialScopes.join(', ')} · Bước 2 (tùy chọn): drive.appdata
               </span>
             </div>
           </div>
@@ -1116,14 +1418,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Reset Progress with Explicit Confirmation */}
+      {/* Reset Local Progress with Explicit Confirmation */}
       <section className="rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#131F2E] p-6 space-y-4 shadow-2xs">
         <div className="space-y-1">
           <h2 className="text-[20px] font-bold text-red-700 dark:text-[#F87171]">
-            6. Đặt lại toàn bộ tiến độ (Reset Progress)
+            7. Đặt lại tiến độ cục bộ trên thiết bị này (Reset Local Progress)
           </h2>
           <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
-            Xóa toàn bộ điểm XP, chuỗi ngày học (Streak), bài học đã hoàn thành và lịch ôn tập để bắt đầu lại từ đầu.
+            Xóa toàn bộ điểm XP, chuỗi ngày học (Streak), bài học đã hoàn thành và lịch ôn tập cục bộ trên trình duyệt này. Hành động này không tự động xóa dữ liệu trên Google Drive (dùng nút Xóa dữ liệu đám mây ở mục 1 nếu bạn muốn xóa trên Drive).
           </p>
         </div>
 

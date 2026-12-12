@@ -86,7 +86,7 @@ function runVerification(): void {
     'Accidental Client Secret must be rejected with warning and never echoed.'
   );
 
-  // 4. Syntactically valid Web Client ID -> unverified status, still Guest Mode (no fake login)
+  // 4. Syntactically valid Web Client ID -> ready status (enables GIS login & opt-in Drive sync)
   const validSample =
     '123456789012-abcdefghijklmnopqrstuvwxyz123456.apps.googleusercontent.com';
   assert(
@@ -95,15 +95,14 @@ function runVerification(): void {
   );
   const configuredReport = evaluateGoogleAuthReadiness(validSample);
   assert(
-    configuredReport.status === 'client_id_configured_unverified' &&
+    configuredReport.status === 'ready' &&
       configuredReport.isClientIdFormatValid &&
       configuredReport.clientId === validSample &&
       configuredReport.maskedClientId === maskGoogleClientId(validSample) &&
-      configuredReport.loginEnabled === false &&
-      configuredReport.driveSyncEnabled === false &&
-      configuredReport.guestModeActive === true &&
-      configuredReport.warnings.length > 0,
-    'Valid Client ID syntax must NOT enable fake login or claim Google Cloud verification.'
+      configuredReport.loginEnabled === true &&
+      configuredReport.driveSyncEnabled === true &&
+      configuredReport.guestModeActive === true,
+    'Valid Client ID syntax should report ready while preserving Guest Mode.'
   );
 
   // 5. Least-privilege scope verification
@@ -130,18 +129,19 @@ function runVerification(): void {
     '.env.example must never include Client Secret variables or real secrets.'
   );
 
-  // 7. Frontend security hygiene scan (no Client Secret, no legacy gapi.auth2, no GIS auto-init in Phase 02)
+  // 7. Frontend security hygiene scan (no Client Secret, no legacy gapi.auth2, GIS lazy-loaded ONLY in googleAuthService.ts)
   const srcFiles = walkFiles(path.join(rootDir, 'src'));
   const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   assert(
     !indexHtml.includes('accounts.google.com/gsi/client') &&
       !indexHtml.includes('gapi.auth2') &&
       !indexHtml.includes('apis.google.com/js/platform.js'),
-    'index.html must not auto-load GIS or deprecated Google Sign-In scripts in Phase 02.'
+    'index.html must not eagerly load GIS or deprecated Google Sign-In scripts.'
   );
 
   for (const filePath of srcFiles) {
     const content = fs.readFileSync(filePath, 'utf8');
+    const normalizedPath = filePath.replace(/\\/g, '/');
     assert(
       !content.includes('VITE_GOOGLE_CLIENT_SECRET'),
       `Frontend file ${filePath} must never reference VITE_GOOGLE_CLIENT_SECRET.`
@@ -150,10 +150,12 @@ function runVerification(): void {
       !content.includes('gapi.auth2'),
       `Frontend file ${filePath} must never use deprecated gapi.auth2.`
     );
-    assert(
-      !content.includes('accounts.google.com/gsi/client'),
-      `Frontend file ${filePath} must not initialize GIS in Phase 02.`
-    );
+    if (!normalizedPath.endsWith('/src/services/googleAuthService.ts')) {
+      assert(
+        !content.includes('accounts.google.com/gsi/client'),
+        `Only src/services/googleAuthService.ts may lazy-load GIS (${filePath}).`
+      );
+    }
     assert(
       !/GOCSPX-[A-Za-z0-9_-]{10,}/.test(content),
       `Frontend file ${filePath} must never contain a literal Google Client Secret.`
@@ -220,12 +222,12 @@ function runVerification(): void {
     'vercel.json must not use a catch-all rewrite that interferes with static assets or future /api/* endpoints.'
   );
 
-  console.log('✅ Google Auth Phase 02 Preparation Verification PASSED');
+  console.log('✅ Google Auth Configuration & Security Verification PASSED');
   console.log({
     phase: GOOGLE_AUTH_PHASE,
     guestModePreserved: unconfigured.guestModeActive,
-    loginEnabledInPhase02: configuredReport.loginEnabled,
-    driveSyncEnabledInPhase02: configuredReport.driveSyncEnabled,
+    loginEnabledWhenConfigured: configuredReport.loginEnabled,
+    driveSyncEnabledWhenConfigured: configuredReport.driveSyncEnabled,
     plannedInitialScopes: GOOGLE_INITIAL_IDENTITY_SCOPES,
     scannedSourceFiles: srcFiles.length,
     legalRoutesVerified: ['/privacy', '/terms'],

@@ -18,7 +18,7 @@ interface LegalPageProps {
   onNavigateLegal: (page: 'privacy' | 'terms') => void;
 }
 
-const LAST_UPDATED_LABEL = 'Bản dự thảo chuẩn bị Phase 02 (chờ chủ dự án rà soát trước khi công bố)';
+const LAST_UPDATED_LABEL = 'Cập nhật cho phiên bản v1.1.0-beta (Phase 03 — Đăng nhập Google & Đồng bộ Google Drive tùy chọn)';
 
 export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
   onNavigate,
@@ -74,10 +74,10 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
           </div>
           <p className="leading-relaxed">
             Nội dung trang này phản ánh chính xác hành vi kỹ thuật hiện tại của
-            ứng dụng <strong>Chinese Beginner</strong> ở giai đoạn Public Beta
-            (v1.0.0-beta). Chủ dự án cần rà soát nội dung và thay thế các mục giữ
-            chỗ (email hỗ trợ, địa chỉ liên hệ và tên miền chính thức) trước khi
-            gửi xác minh Google OAuth hoặc phát hành rộng rãi.
+            ứng dụng <strong>Chinese Beginner</strong> ở phiên bản{' '}
+            <strong>v1.1.0-beta</strong>. Chủ dự án cần rà soát nội dung và thay
+            thế các mục giữ chỗ (email hỗ trợ và thông tin liên hệ chính thức)
+            trước khi gửi xác minh Google OAuth hoặc phát hành rộng rãi.
           </p>
         </div>
       </div>
@@ -86,7 +86,7 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-3 shadow-2xs">
         <h2 className="text-lg font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
           <Lock className="w-5 h-5 text-[#059669]" aria-hidden="true" />
-          <span>1. Phạm vi áp dụng &amp; Trạng thái tài khoản hiện tại</span>
+          <span>1. Phạm vi áp dụng &amp; Tùy chọn Chế độ Khách / Tài khoản Google</span>
         </h2>
         <p className="text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
           <strong>Chinese Beginner</strong> là ứng dụng web miễn phí hỗ trợ người
@@ -95,22 +95,30 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
         </p>
         <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 text-xs sm:text-sm space-y-2 text-stone-700 dark:text-slate-300">
           <div className="font-bold text-stone-900 dark:text-slate-100">
-            Trạng thái thực tế ở phiên bản hiện tại:
+            Nguyên tắc sử dụng tài khoản ở phiên bản v1.1.0-beta:
           </div>
           <ul className="list-disc pl-5 space-y-1 leading-relaxed">
             <li>
-              Ứng dụng hiện hoạt động hoàn toàn ở{' '}
-              <strong>Chế độ Khách (Guest Mode)</strong> — không yêu cầu tạo tài
-              khoản hay đăng nhập.
+              <strong>Chế độ Khách (Guest Mode) luôn là mặc định:</strong> Bạn
+              có thể học toàn bộ nội dung Pinyin và HSK 1 hoàn toàn miễn phí mà
+              không cần tạo tài khoản hay đăng nhập.
             </li>
             <li>
-              <strong>Đăng nhập bằng Google (Google Sign-In)</strong> hiện{' '}
-              <em>chưa được kích hoạt</em> (đang ở giai đoạn chuẩn bị cấu hình).
+              <strong>Đăng nhập với Google (Tùy chọn):</strong> Sử dụng Google
+              Identity Services chỉ với phạm vi định danh tối thiểu (
+              <code>openid</code>, <code>email</code>, <code>profile</code>) để
+              hiển thị tên, email, ảnh đại diện và tách biệt không gian lưu trữ
+              cục bộ theo mã tài khoản (<code>sub</code>).
             </li>
             <li>
-              <strong>Đồng bộ đám mây qua Google Drive</strong> hiện{' '}
-              <em>chưa tồn tại và chưa được kích hoạt</em>. Ứng dụng chưa yêu cầu
-              bất kỳ quyền truy cập Google Drive nào.
+              <strong>Đồng bộ Google Drive (Tùy chọn, cấp quyền tăng dần):</strong>{' '}
+              Chỉ kích hoạt sau khi bạn chủ động chọn <em>Cho phép đồng bộ</em>{' '}
+              với phạm vi tối thiểu{' '}
+              <code>https://www.googleapis.com/auth/drive.appdata</code>. Ứng
+              dụng chỉ đọc/ghi duy nhất tệp{' '}
+              <code>chinese-beginner-progress.json</code> trong thư mục ẩn riêng
+              của ứng dụng và <strong>không bao giờ</strong> truy cập ảnh, tài
+              liệu hay các tệp Google Drive cá nhân khác của bạn.
             </li>
           </ul>
         </div>
@@ -161,9 +169,11 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
           </li>
         </ul>
         <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400">
-          Dữ liệu trong <code>localStorage</code> nằm trên chính thiết bị và trình
-          duyệt của bạn; ứng dụng hiện không tự động tải tiến độ học tập này lên
-          máy chủ bên ngoài.
+          Dữ liệu Khách nằm tại khóa <code>chinese_beginner_progress_v1</code>;
+          khi đăng nhập Google, dữ liệu được tách riêng theo khóa{' '}
+          <code>chinese_beginner_acct_&lt;sub&gt;_progress_v2</code>. Token truy
+          cập Google Drive chỉ tồn tại trong bộ nhớ RAM của thẻ trình duyệt và
+          không bao giờ được lưu vào <code>localStorage</code>.
         </p>
       </section>
 
@@ -216,44 +226,45 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
         </ul>
       </section>
 
-      {/* 4. Planned Future Features (Clearly Distinguished) */}
+      {/* 4. Google Identity Services & Google Drive appDataFolder */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-3 shadow-2xs">
         <h2 className="text-lg font-bold text-stone-900 dark:text-slate-100">
-          4. Tính năng dự kiến trong tương lai (Chưa kích hoạt)
+          4. Xử lý dữ liệu khi bạn chủ động Đăng nhập Google &amp; Bật đồng bộ Drive
         </h2>
         <p className="text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
-          Trong các giai đoạn phát triển tiếp theo, ứng dụng dự kiến bổ sung các
-          tính năng tùy chọn sau (người dùng vẫn luôn có thể dùng Chế độ Khách mà
-          không cần đăng nhập):
+          Chỉ khi bạn tự bấm đăng nhập Google và/hoặc bật đồng bộ Google Drive,
+          trình duyệt của bạn sẽ kết nối trực tiếp tới các dịch vụ chính thức của
+          Google (ứng dụng không vận hành máy chủ trung gian lưu mật khẩu hay dữ
+          liệu học tập của bạn):
         </p>
         <ul className="list-disc pl-5 space-y-1.5 text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
           <li>
-            <strong>Đăng nhập bằng Google (Google Identity Services — dự kiến Phase 03):</strong>{' '}
-            Chỉ sử dụng nhóm quyền định danh tối thiểu (<code>openid</code>,{' '}
-            <code>email</code>, <code>profile</code>) để nhận diện tài khoản người
-            học, với bước xác thực ID token phía máy chủ tin cậy trước khi thiết
-            lập phiên đăng nhập.
+            <strong>Đăng nhập bằng Google (<code>openid</code>, <code>email</code>, <code>profile</code>):</strong>{' '}
+            Nhận mã định danh tài khoản ổn định (<code>sub</code>), tên hiển thị,
+            địa chỉ email và ảnh đại diện từ Google Identity Services để phân
+            tách không gian học tập.
           </li>
           <li>
-            <strong>Đồng bộ tiến độ qua Google Drive (dự kiến Phase 04–05):</strong>{' '}
-            Chỉ kích hoạt theo cơ chế cấp quyền tăng dần (incremental
-            authorization) khi người dùng chủ động bật đồng bộ. Ứng dụng đang đánh
-            giá phạm vi hạn chế tối đa như <code>drive.appdata</code> hoặc{' '}
-            <code>drive.file</code> và sẽ không bao giờ yêu cầu quyền đọc toàn bộ
-            Google Drive, Gmail, Danh bạ hay Lịch.
+            <strong>Đồng bộ tiến độ qua Google Drive (<code>drive.appdata</code>):</strong>{' '}
+            Chỉ lưu tệp JSON có phiên bản <code>chinese-beginner-progress.json</code>{' '}
+            chứa bài học đã hoàn thành, từ vựng, SRS, lịch sử bài kiểm tra, sự
+            kiện XP, ngày học và tùy chọn hiển thị chung. Ứng dụng không đồng bộ
+            token xác thực, mật khẩu hoặc cấu hình TTS riêng của thiết bị.
+          </li>
+          <li>
+            <strong>Cam kết giới hạn quyền (Google API Services User Data Policy):</strong>{' '}
+            Ứng dụng không bao giờ yêu cầu quyền đọc toàn bộ Google Drive, Gmail,
+            Danh bạ hay Lịch, và không bán hay chia sẻ dữ liệu người dùng cho bên
+            thứ ba.
           </li>
         </ul>
-        <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-400">
-          Chính sách này sẽ được cập nhật đầy đủ trước khi bất kỳ tính năng đăng
-          nhập hoặc đồng bộ đám mây nào được bật trên bản phát hành chính thức.
-        </p>
       </section>
 
       {/* 5. User Controls & Data Deletion */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-3 shadow-2xs">
         <h2 className="text-lg font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
           <Trash2 className="w-5 h-5 text-[#059669]" aria-hidden="true" />
-          <span>5. Quyền sao lưu, xuất và xóa dữ liệu của bạn</span>
+          <span>5. Quyền sao lưu, xuất, ngắt kết nối và xóa dữ liệu của bạn</span>
         </h2>
         <p className="text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
           Các tùy chọn kiểm soát dữ liệu sau đã được triển khai thực tế và sẵn
@@ -261,20 +272,26 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
         </p>
         <ul className="list-disc pl-5 space-y-1.5 text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
           <li>
-            <strong>Sao lưu &amp; Xuất dữ liệu:</strong> Vào{' '}
-            <em>Cài đặt → Mục 4</em> và chọn <strong>Tải xuống tệp sao lưu (.json)</strong>{' '}
-            để lưu bản sao toàn bộ tiến độ học tập về máy.
+            <strong>Ngắt kết nối Google Drive hoặc Đăng xuất:</strong> Vào{' '}
+            <em>Cài đặt → Mục 1</em> để ngắt quyền đồng bộ Google Drive hoặc đăng
+            xuất bất kỳ lúc nào (dữ liệu cục bộ vẫn được bảo toàn).
           </li>
           <li>
-            <strong>Xóa toàn bộ dữ liệu học tập trong ứng dụng:</strong> Vào{' '}
-            <em>Cài đặt → Mục 6: Đặt lại toàn bộ tiến độ (Reset Progress)</em> và
-            xác nhận để đặt lại toàn bộ XP, chuỗi học, bài học đã hoàn thành, từ
-            yêu thích và lịch SRS về trạng thái ban đầu.
+            <strong>Xóa dữ liệu đám mây trên Google Drive:</strong> Vào{' '}
+            <em>Cài đặt → Mục 1 → Xóa dữ liệu đám mây trên Google Drive</em> và
+            xác nhận để xóa vĩnh viễn tệp <code>chinese-beginner-progress.json</code>{' '}
+            khỏi thư mục <code>appDataFolder</code>. Bạn cũng có thể thu hồi quyền
+            ứng dụng tại trang quản lý Tài khoản Google của bạn.
           </li>
           <li>
-            <strong>Xóa hoàn toàn dữ liệu trình duyệt:</strong> Bạn cũng có thể
-            xóa dữ liệu trang web (<code>Site Data / Local Storage</code>) trong
-            cài đặt của trình duyệt bất kỳ lúc nào.
+            <strong>Sao lưu &amp; Xuất dữ liệu JSON:</strong> Vào{' '}
+            <em>Cài đặt → Mục 5</em> và chọn <strong>Tải xuống tệp sao lưu (.json)</strong>{' '}
+            để lưu bản sao tiến độ về máy.
+          </li>
+          <li>
+            <strong>Xóa tiến độ cục bộ trên trình duyệt:</strong> Vào{' '}
+            <em>Cài đặt → Mục 7: Đặt lại tiến độ cục bộ</em> hoặc xóa{' '}
+            <code>Site Data / Local Storage</code> trong cài đặt trình duyệt.
           </li>
         </ul>
         <div className="pt-2">
@@ -284,7 +301,7 @@ export const PrivacyPolicyView: React.FC<LegalPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
           >
             <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Mở Cài đặt dữ liệu &amp; Sao lưu</span>
+            <span>Mở Cài đặt tài khoản &amp; dữ liệu</span>
           </button>
         </div>
       </section>
@@ -426,25 +443,27 @@ export const TermsOfServiceView: React.FC<LegalPageProps> = ({
           3. Chế độ Khách, Lưu trữ cục bộ &amp; Trách nhiệm sao lưu
         </h2>
         <p className="text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
-          Ở phiên bản hiện tại, toàn bộ tiến độ học tập được lưu cục bộ trong{' '}
-          <code>localStorage</code> trên trình duyệt của bạn. Nếu bạn xóa bộ nhớ
-          trình duyệt, dùng chế độ ẩn danh hoặc đổi thiết bị mà chưa xuất tệp sao
-          lưu JSON trong mục Cài đặt, tiến độ cục bộ có thể bị mất và không thể
-          khôi phục từ phía ứng dụng.
+          Khi sử dụng Chế độ Khách hoặc chưa bật đồng bộ Google Drive, toàn bộ
+          tiến độ học tập được lưu cục bộ trong <code>localStorage</code> trên
+          trình duyệt của bạn. Nếu bạn xóa bộ nhớ trình duyệt, dùng chế độ ẩn
+          danh hoặc đổi thiết bị mà chưa xuất tệp sao lưu JSON hoặc chưa bật đồng
+          bộ Google Drive, tiến độ cục bộ có thể bị mất.
         </p>
       </section>
 
-      {/* 4. Future Google Account & Sync */}
+      {/* 4. Optional Google Account & Cloud Sync */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-3 shadow-2xs">
         <h2 className="text-lg font-bold text-stone-900 dark:text-slate-100">
-          4. Tính năng tài khoản &amp; đồng bộ trong tương lai
+          4. Đăng nhập Google &amp; Đồng bộ Google Drive tùy chọn
         </h2>
         <p className="text-sm text-stone-700 dark:text-slate-300 leading-relaxed">
-          Các tính năng Đăng nhập bằng Google và đồng bộ tiến độ đám mây (nếu
-          được phát hành ở các giai đoạn tiếp theo) sẽ luôn mang tính{' '}
-          <strong>tùy chọn</strong>; bạn vẫn có thể sử dụng ứng dụng ở Chế độ
-          Khách. Việc sử dụng các dịch vụ liên kết của Google cũng chịu sự điều
-          chỉnh bởi Điều khoản dịch vụ của Google.
+          Tính năng Đăng nhập với Google và đồng bộ tiến độ qua Google Drive{' '}
+          <code>appDataFolder</code> hoàn toàn <strong>tùy chọn</strong>; bạn vẫn
+          có thể sử dụng đầy đủ nội dung học ở Chế độ Khách. Khi bật đồng bộ, dữ
+          liệu tiến độ được lưu trong chính tài khoản Google Drive của bạn theo cơ
+          chế gộp tối ưu đa thiết bị và chịu sự điều chỉnh của Điều khoản dịch vụ
+          Google. Bạn có thể ngắt kết nối hoặc xóa dữ liệu đám mây bất cứ lúc nào
+          trong phần Cài đặt.
         </p>
       </section>
 
