@@ -94,3 +94,19 @@ Mọi tệp `chinese-beginner-progress.json` tuân thủ schema phiên bản `Cl
    - Metadata đồng bộ: `chinese_beginner_acct_<sanitized_sub>_sync_meta_v1`
    - Bản sao lưu khôi phục cục bộ: `chinese_beginner_acct_<sanitized_sub>_recovery_backups_v1` (tối đa 5 bản)
    - Access token Google Drive chỉ tồn tại trong biến JS trong RAM (`inMemoryDriveToken`), tự hủy khi hết hạn (cùng biên an toàn 30 giây), khi nhận `401/403`, khi ngắt kết nối hoặc khi đăng xuất.
+
+---
+
+## 5. Khôi phục phiên và đồng bộ qua F5 / tải lại trình duyệt (Persistence Hotfix)
+
+Ứng dụng tách bạch nghiêm ngặt 5 trạng thái độc lập:
+1. **Phiên xác thực Google (`sessionTrust`)**: `verified_server` | `verified_client` | `cached_unverified` | `none`. Hồ sơ hiển thị trong `sessionStorage` tuyệt đối không được coi là bằng chứng xác thực.
+2. **Danh tính tài khoản (`account.sub`)**: khóa cô lập dữ liệu duy nhất.
+3. **Tùy chọn đồng bộ đã lưu (`AccountSyncMeta.driveEnabled`)**: lưu tức thì vào `localStorage` ngay khi người dùng đồng ý cấp quyền Google Drive.
+4. **Tính hợp lệ của Access Token Google Drive**: chỉ lưu trong RAM trình duyệt.
+5. **Trạng thái đồng bộ thực tế (`CloudSyncStatusCode`)**: 9 trạng thái chính xác bằng tiếng Việt; chỉ hiển thị `Đã đồng bộ` sau khi thao tác Google Drive API thành công thật sự.
+
+### Hai chế độ vận hành trung thực:
+- **Chế độ `server_session` (Vercel Serverless `/api/auth/{session,exchange,refresh,logout}`):** Khi cấu hình `GOOGLE_CLIENT_SECRET` và `AUTH_COOKIE_SECRET` (server-only), ứng dụng dùng luồng GIS Authorization Code (`ux_mode: 'popup'`, `redirect_uri: 'postmessage'`) để niêm phong `refresh_token` trong cookie `HttpOnly; Secure; SameSite=Lax` mã hóa AES-256-GCM. Khi bấm `F5` hoặc mở lại trình duyệt, `GET /api/auth/session` khôi phục phiên đã xác thực và cấp lại access token ngắn hạn vào RAM **không cần mở lại popup OAuth**, sau đó tải tệp trên Drive trước khi đối chiếu và đồng bộ.
+- **Chế độ `client_gis_only` (Frontend-only GIS khi chưa đặt biến server-only):** Không giả lập đồng bộ và không lưu token vào `localStorage`. Sau khi `F5`, tùy chọn `driveEnabled = true` vẫn được giữ nguyên, ứng dụng chuyển trung thực sang trạng thái **`Cần kết nối lại Google Drive`** kèm nút **`Kết nối lại Google Drive`** (không ép `prompt=consent`, không quay về `"Bật đồng bộ"`).
+

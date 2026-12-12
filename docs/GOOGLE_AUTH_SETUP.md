@@ -6,15 +6,16 @@ Tài liệu này hướng dẫn chi tiết cách cấu hình Google Cloud Projec
 
 ## 1. Biến môi trường yêu cầu
 
-Chỉ duy nhất **1 biến môi trường công khai** cần cho Google Authentication & Google Drive Sync:
-
 | Biến môi trường | Phạm vi | Bắt buộc? | Mô tả |
 | --- | --- | --- | --- |
 | `VITE_GOOGLE_CLIENT_ID` | Frontend (Vite public env) | Tùy chọn | OAuth 2.0 Web Application Client ID dạng `<số-dự-án>-<chuỗi>.apps.googleusercontent.com`. Khi để trống, ứng dụng chạy Chế độ Khách hoàn chỉnh không lỗi. |
+| `GOOGLE_CLIENT_ID` | Server-only (Vercel Serverless) | Khuyến nghị cho Production | Trùng giá trị với `VITE_GOOGLE_CLIENT_ID` (dùng cho `/api/auth/*`; hệ thống tự đọc `VITE_GOOGLE_CLIENT_ID` làm dự phòng nếu bỏ trống). |
+| `GOOGLE_CLIENT_SECRET` | Server-only (Vercel Serverless) | Cần để tự khôi phục sau F5 / tắt trình duyệt | OAuth 2.0 Web Client Secret dùng để đổi Authorization Code (`redirect_uri: postmessage`) và làm mới access token ở phía máy chủ. |
+| `AUTH_COOKIE_SECRET` | Server-only (Vercel Serverless) | Cần để tự khôi phục sau F5 / tắt trình duyệt | Chuỗi ngẫu nhiên tối thiểu 32 ký tự dùng để mã hóa cookie phiên `HttpOnly` bằng AES-256-GCM (tạo bằng `openssl rand -hex 32`). |
 
 > **Cảnh báo bảo mật tuyệt đối:**
-> - **KHÔNG BAO GIỜ** đặt OAuth Client Secret (`GOCSPX-...`), refresh token hoặc khóa bí mật vào `VITE_*`, `.env.example`, mã nguồn frontend hoặc `localStorage`.
-> - Ứng dụng chỉ sử dụng Google Identity Services (GIS) client-side OAuth2 Token Client, không yêu cầu Client Secret ở trình duyệt.
+> - **KHÔNG BAO GIỜ** đặt `GOOGLE_CLIENT_SECRET`, `AUTH_COOKIE_SECRET` hay bất kỳ khóa bí mật nào vào biến có tiền tố `VITE_*`, mã nguồn frontend hoặc `localStorage`.
+> - Nếu chưa cấu hình `GOOGLE_CLIENT_SECRET` và `AUTH_COOKIE_SECRET`, ứng dụng tự động chạy ở chế độ **Frontend-only GIS**: vẫn giữ nguyên tùy chọn đã bật đồng bộ (`driveEnabled = true`), hiển thị trung thực trạng thái **`Cần kết nối lại Google Drive`** sau khi bấm `F5` (tuyệt đối không reset về `"Bật đồng bộ"` và không tự mở popup).
 
 ---
 
@@ -53,7 +54,7 @@ Vào **Google Auth Platform → Clients** (hoặc **APIs & Services → Credenti
   - `https://chinese-beginner.vercel.app`
   - *(Tùy chọn)* Thêm URL preview/custom domain nếu bạn dùng để kiểm thử Google Login.
 - **Authorized redirect URIs:**
-  - Không bắt buộc cho luồng GIS popup Token Client hiện tại (có thể để trống).
+  - Không cần thêm URI mới cho luồng GIS popup Authorization Code (`ux_mode: 'popup'`, `redirect_uri: 'postmessage'`) — chỉ cần khai báo đúng **Authorized JavaScript origins**.
 
 ---
 
@@ -64,14 +65,15 @@ Vào **Google Auth Platform → Clients** (hoặc **APIs & Services → Credenti
 VITE_GOOGLE_CLIENT_ID="123456789012-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com"
 ```
 
-### Môi trường Vercel Production
+### Môi trường Vercel Production (Khôi phục đồng bộ mượt mà qua F5 & tắt/mở trình duyệt)
 1. Mở dự án **Chinese Beginner** trên [Vercel Dashboard](https://vercel.com/).
 2. Vào **Settings → Environment Variables**.
-3. Thêm biến:
-   - **Key:** `VITE_GOOGLE_CLIENT_ID`
-   - **Value:** Web Client ID từ Google Cloud (`*.apps.googleusercontent.com`)
-   - **Environments:** Production (và Preview nếu origin preview đã được khai báo trong Authorized JavaScript origins).
-4. Nhấn **Save** và **Redeploy** (bắt buộc redeploy vì Vite nhúng biến `VITE_*` tại thời điểm build).
+3. Thêm các biến sau cho **Production**:
+   - `VITE_GOOGLE_CLIENT_ID`: Web Client ID từ Google Cloud (`*.apps.googleusercontent.com`)
+   - `GOOGLE_CLIENT_ID`: trùng giá trị Web Client ID *(server-only)*
+   - `GOOGLE_CLIENT_SECRET`: OAuth Client Secret từ Google Cloud *(server-only — KHÔNG dùng tiền tố `VITE_`)*
+   - `AUTH_COOKIE_SECRET`: chuỗi bí mật ngẫu nhiên ≥ 32 ký tự để mã hóa cookie `HttpOnly` *(server-only)*
+4. Nhấn **Save** và **Redeploy**.
 
 ---
 
@@ -80,8 +82,8 @@ VITE_GOOGLE_CLIENT_ID="123456789012-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.apps.google
 | Triệu chứng / Mã lỗi | Nguyên nhân | Cách khắc phục |
 | --- | --- | --- |
 | Nút `Đăng nhập với Google` báo chưa cấu hình | Thiếu `VITE_GOOGLE_CLIENT_ID` hoặc chưa redeploy Vercel sau khi thêm biến | Kiểm tra biến môi trường trong Vercel và chạy lại Deploy. |
-| Cảnh báo phát hiện chuỗi giống Client Secret | Dán nhầm giá trị `GOCSPX-...` thay vì Client ID | Thay bằng Web Client ID kết thúc bằng `.apps.googleusercontent.com` và xoay (rotate) Client Secret nếu đã lỡ lộ. |
+| Cảnh báo phát hiện chuỗi giống Client Secret | Dán nhầm giá trị `GOCSPX-...` vào `VITE_GOOGLE_CLIENT_ID` | Thay `VITE_GOOGLE_CLIENT_ID` bằng Web Client ID (`.apps.googleusercontent.com`); đặt Client Secret vào `GOOGLE_CLIENT_SECRET` (server-only) và xoay (rotate) secret nếu đã lỡ lộ ra frontend. |
 | Lỗi `origin_mismatch` / `redirect_uri_mismatch` / `invalid_client` | Tên miền hiện tại chưa có trong **Authorized JavaScript origins** | Thêm đúng origin (ví dụ `http://localhost:3000` hoặc `https://chinese-beginner.vercel.app`, không có dấu `/` cuối) và chờ Google cập nhật (~5 phút). |
-| Lỗi `Error 403: access_denied` khi tài khoản lạ đăng nhập | OAuth Consent Screen đang ở trạng thái **Testing** | Thêm email đó vào mục **Test users** trên Google Auth Platform hoặc hoàn tất quy trình đưa ứng dụng lên **Production**. |
+| Lỗi `Error 403: access_denied` khi tài khoản lạ đăng nhập | OAuth Consent Screen đang ở trạng thái **Testing** | Thêm email đó vào mục **Test users** trên Google Auth Platform hoặc đưa ứng dụng lên **Production**. |
 | Trình duyệt chặn cửa sổ đăng nhập (`popup_failed_to_open`) | Trình chặn popup hoặc trình duyệt nhúng (In-App Browser như Zalo/Facebook) | Cho phép cửa sổ bật lên cho trang web, hoặc mở ứng dụng bằng Chrome/Safari chính thức. |
-| Trạng thái hiển thị `Cần cấp lại quyền Google Drive` sau khi F5 | Thiết kế bảo mật giữ token trong bộ nhớ RAM (không lưu vào `localStorage`) | Bấm **Cấp lại quyền Google Drive** để làm mới token một chạm cho phiên hiện tại. |
+| Sau khi F5 hiện `Cần kết nối lại Google Drive` | Chưa cấu hình `GOOGLE_CLIENT_SECRET` & `AUTH_COOKIE_SECRET` trên Vercel (chế độ frontend-only GIS), hoặc quyền Drive đã bị thu hồi từ tài khoản Google | Bấm **Kết nối lại Google Drive** (1 chạm, không ép `prompt=consent`), hoặc cấu hình đủ 2 biến server-only trên Vercel để tự khôi phục không cần popup. |

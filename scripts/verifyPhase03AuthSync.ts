@@ -1,6 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 import {
+  buildSessionSetCookieHeader,
+  getServerOAuthConfig,
+  parseCookieHeader,
+  sealSessionCookie,
+  SESSION_COOKIE_NAME,
+  unsealSessionCookie,
+  verifySameOriginPost,
+} from '../api/_lib/googleOAuthSession';
+import {
   evaluateGoogleAuthReadiness,
   GOOGLE_DRIVE_APPDATA_SCOPE,
   GOOGLE_INITIAL_IDENTITY_SCOPES,
@@ -19,9 +28,12 @@ import {
 } from '../src/services/accountStorageService';
 import { CloudSyncService } from '../src/services/cloudSyncService';
 import {
+  __resetAuthRuntimeStateForTest,
   __setInMemoryDriveTokenForTest,
   clearInMemoryDriveToken,
   getValidInMemoryDriveToken,
+  refreshDriveTokenFromServer,
+  restoreApplicationSession,
   signOutGoogleSession,
 } from '../src/services/googleAuthService';
 import {
@@ -89,6 +101,8 @@ class MockGoogleDriveServer {
   deleteCalls = 0;
   listCalls = 0;
   force401 = false;
+  force401Once = false;
+  force403 = false;
   injectStaleBeforeNextPatch: ((server: MockGoogleDriveServer) => void) | null =
     null;
   private nextId = 1;
@@ -144,6 +158,23 @@ class MockGoogleDriveServer {
       const headers = new Headers(init?.headers);
       const authHeader = headers.get('Authorization') || '';
 
+      if (this.force403) {
+        return new Response(
+          JSON.stringify({
+            error: { code: 403, message: 'Insufficient Permission' },
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (this.force401Once) {
+        this.force401Once = false;
+        return new Response(
+          JSON.stringify({ error: { code: 401, message: 'Expired token once' } }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
       if (this.force401 || !authHeader?.startsWith('Bearer ')) {
         return new Response(
           JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }),
@@ -162,7 +193,6 @@ class MockGoogleDriveServer {
         );
         this.listCalls += 1;
 
-        // If a stale remote write test hook is armed and list is called for stale-check:
         if (this.injectStaleBeforeNextPatch && this.listCalls > 1) {
           const hook = this.injectStaleBeforeNextPatch;
           this.injectStaleBeforeNextPatch = null;
@@ -278,20 +308,26 @@ class MockGoogleDriveServer {
 }
 
 async function runTests(): Promise<void> {
-  // 1. Exact 7 Vietnamese sync status labels & release version
+  // 1. Exact 9 Vietnamese sync status labels (Section 8) & release version
   assert(
     APP_RELEASE_VERSION === 'v1.1.0-beta',
     'Release version must be v1.1.0-beta.'
   );
   const expectedLabels = {
-    disconnected: 'Chưa kết nối',
+    restoring_session: 'Đang khôi phục phiên...',
+    connecting_drive: 'Đang kết nối Google Drive...',
     syncing: 'Đang đồng bộ...',
     synced: 'Đã đồng bộ',
-    offline: 'Đang học ngoại tuyến',
-    pending: 'Có dữ liệu chưa đồng bộ',
-    reauth_required: 'Cần cấp lại quyền Google Drive',
-    error: 'Đồng bộ thất bại — Thử lại',
+    pending: 'Chờ đồng bộ',
+    offline: 'Mất kết nối mạng',
+    reauth_required: 'Cần kết nối lại Google Drive',
+    disabled: 'Đồng bộ đã tắt',
+    error: 'Đồng bộ thất bại',
   };
+  assert(
+    Object.keys(CLOUD_SYNC_STATUS_LABELS_VI).length === 9,
+    'Must define exactly the 9 required sync status labels.'
+  );
   for (const [key, label] of Object.entries(expectedLabels)) {
     assert(
       CLOUD_SYNC_STATUS_LABELS_VI[
@@ -318,6 +354,206 @@ async function runTests(): Promise<void> {
       'https://www.googleapis.com/auth/drive.appdata',
     'Step 2 Drive scope must strictly be drive.appdata.'
   );
+
+  // 2b. Server-side AES-256-GCM HttpOnly session cookie encryption, tamper detection & CSRF verification
+  const testSecret = 'a_very_secure_test_cookie_secret_key_at_least_32_bytes_long';
+  const sealed = sealSessionCookie(
+    {
+      v: 1,
+      sub: 'sub-server-user-1',
+      name: 'Lan Tran',
+      email: 'lan@example.com',
+      emailVerified: true,
+      signedInAt: '2026-12-12T07:00:00.000Z',
+      driveGranted: true,
+      refreshToken: '1//0gFakeRefreshTokenSealedServerSide',
+      updatedAt: '2026-12-12T07:00:00.000Z',
+    },
+    testSecret
+  );
+  assert(
+    !sealed.includes('1//0gFakeRefreshToken') && !sealed.includes('lan@example.com'),
+    'Sealed HttpOnly cookie must be encrypted ciphertext, never plaintext JSON.'
+  );
+  const unsealed = unsealSessionCookie(sealed, testSecret);
+  assert(
+    unsealed !== null &&
+      unsealed.sub === 'sub-server-user-1' &&
+      unsealed.driveGranted === true &&
+      unsealed.refreshToken === '1//0gFakeRefreshTokenSealedServerSide',
+    'Unsealing valid encrypted cookie with matching secret must succeed.'
+  );
+  // Tamper check
+  const tampered = `${sealed.slice(0, -4)}AAAA`;
+  assert(
+    unsealSessionCookie(tampered, testSecret) === null,
+    'Tampered HttpOnly session cookie must be rejected by AES-GCM auth tag.'
+  );
+  assert(
+    unsealSessionCookie(sealed, 'different_secret_key_that_is_also_32_bytes_long') ===
+      null,
+    'Cookie decrypted with wrong secret must return null.'
+  );
+  const setCookieHeader = buildSessionSetCookieHeader(sealed, true);
+  assert(
+    setCookieHeader.includes(`${SESSION_COOKIE_NAME}=`) &&
+      setCookieHeader.includes('HttpOnly') &&
+      setCookieHeader.includes('Secure') &&
+      setCookieHeader.includes('SameSite=Lax'),
+    'Session cookie header must enforce HttpOnly, Secure, and SameSite=Lax.'
+  );
+  const parsedCookies = parseCookieHeader(`foo=bar; ${SESSION_COOKIE_NAME}=${sealed}`);
+  assert(
+    parsedCookies[SESSION_COOKIE_NAME] === sealed,
+    'parseCookieHeader must extract sealed session cookie accurately.'
+  );
+  assert(
+    getServerOAuthConfig().available === false,
+    'Server OAuth config must safely report unavailable when env vars are unset.'
+  );
+  // CSRF check: requires X-Requested-With + matching Origin host
+  const validPostReq = {
+    headers: {
+      host: 'chinese-beginner.vercel.app',
+      origin: 'https://chinese-beginner.vercel.app',
+      'x-requested-with': 'XMLHttpRequest',
+    },
+  } as unknown as Parameters<typeof verifySameOriginPost>[0];
+  const evilPostReq = {
+    headers: {
+      host: 'chinese-beginner.vercel.app',
+      origin: 'https://evil-site.example',
+      'x-requested-with': 'XMLHttpRequest',
+    },
+  } as unknown as Parameters<typeof verifySameOriginPost>[0];
+  assert(
+    verifySameOriginPost(validPostReq) === true &&
+      verifySameOriginPost(evilPostReq) === false,
+    'CSRF origin verification must allow same-origin XMLHttpRequest and reject cross-origin POST.'
+  );
+
+  // 2c. Reload (F5) & Browser Restart Restoration Tests (BOTH server_session & client_gis_only modes!)
+  __resetAuthRuntimeStateForTest('unknown');
+  const reloadSessionStore = new MemoryStorage();
+  // Mode A: server_session silently restores verified identity + fresh RAM Drive token across F5 / restart (even when sessionStorage is empty!)
+  const serverRestore = await restoreApplicationSession({
+    sessionStorageOverride: reloadSessionStore,
+    fetchFn: (async () =>
+      new Response(
+        JSON.stringify({
+          backendAvailable: true,
+          mode: 'server_session',
+          authenticated: true,
+          account: {
+            sub: 'sub-server-user-1',
+            name: 'Lan Tran',
+            email: 'lan@example.com',
+            emailVerified: true,
+            signedInAt: '2026-12-12T07:00:00.000Z',
+          },
+          driveAuthorized: true,
+          driveRevoked: false,
+          accessToken: 'ya29.fresh_server_restored_token',
+          expiresIn: 3500,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch,
+  });
+  assert(
+    serverRestore.backendMode === 'server_session' &&
+      serverRestore.sessionTrust === 'verified_server' &&
+      serverRestore.driveAuthorized === true &&
+      serverRestore.account?.sub === 'sub-server-user-1' &&
+      getValidInMemoryDriveToken('sub-server-user-1') ===
+        'ya29.fresh_server_restored_token',
+    'Server session restore must silently restore verified identity + RAM Drive token on F5/browser restart.'
+  );
+  assert(
+    !reloadSessionStore.dumpAllValues().includes('ya29.'),
+    'Restored Drive access token must stay strictly in JS RAM, never in sessionStorage.'
+  );
+
+  // Mode A (authoritative server says unauthenticated): stale sessionStorage profile MUST be cleared!
+  const unauthRestore = await restoreApplicationSession({
+    sessionStorageOverride: reloadSessionStore,
+    fetchFn: (async () =>
+      new Response(
+        JSON.stringify({
+          backendAvailable: true,
+          mode: 'server_session',
+          authenticated: false,
+          account: null,
+          driveAuthorized: false,
+          driveRevoked: false,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch,
+  });
+  assert(
+    unauthRestore.sessionTrust === 'none' &&
+      unauthRestore.account === null &&
+      loadActiveProfileSession(reloadSessionStore) === null &&
+      getValidInMemoryDriveToken('sub-server-user-1') === null,
+    'When authoritative server reports unauthenticated, stale cached profile and RAM tokens must be cleared.'
+  );
+
+  // Mode B: client_gis_only (when backend env vars are not configured) after F5 reload
+  __resetAuthRuntimeStateForTest('unknown');
+  const clientReloadSession = new MemoryStorage();
+  saveActiveProfileSession(
+    {
+      sub: 'sub-client-only',
+      name: 'Minh Client',
+      email: 'minh@example.com',
+      emailVerified: true,
+      signedInAt: '2026-12-12T07:30:00.000Z',
+    },
+    clientReloadSession
+  );
+  const clientOnlyRestore = await restoreApplicationSession({
+    sessionStorageOverride: clientReloadSession,
+    fetchFn: (async () =>
+      new Response(
+        JSON.stringify({
+          backendAvailable: false,
+          mode: 'client_gis_only',
+          authenticated: false,
+          account: null,
+          driveAuthorized: false,
+          driveRevoked: false,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch,
+  });
+  assert(
+    clientOnlyRestore.backendMode === 'client_gis_only' &&
+      clientOnlyRestore.sessionTrust === 'cached_unverified' &&
+      clientOnlyRestore.driveAuthorized === false &&
+      clientOnlyRestore.account?.sub === 'sub-client-only',
+    'Client-only GIS reload must mark cached profile strictly as cached_unverified with driveAuthorized=false (never fake persistence).'
+  );
+
+  // Server refresh helper test
+  const refreshOk = await refreshDriveTokenFromServer(
+    'sub-server-user-1',
+    (async () =>
+      new Response(
+        JSON.stringify({
+          authenticated: true,
+          driveAuthorized: true,
+          accountSub: 'sub-server-user-1',
+          accessToken: 'ya29.silently_refreshed_token',
+          expiresIn: 3500,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch
+  );
+  assert(
+    refreshOk.accessToken === 'ya29.silently_refreshed_token' &&
+      refreshOk.revoked === false,
+    'refreshDriveTokenFromServer must mint fresh RAM access token cleanly.'
+  );
+  __resetAuthRuntimeStateForTest('client_gis_only');
 
   // 3. Account isolation: Guest vs Account A vs Account B + Logout
   const localStore = new MemoryStorage();
@@ -369,7 +605,6 @@ async function runTests(): Promise<void> {
     'Account A and Account B must use separate namespaces.'
   );
 
-  // Session profile stores ZERO tokens; in-memory Drive token cleared on sign-out
   saveActiveProfileSession(
     {
       sub: 'sub-account-A',
@@ -396,7 +631,7 @@ async function runTests(): Promise<void> {
       !localStore.dumpAllValues().includes('ya29.'),
     'OAuth access token must NEVER be written to localStorage or sessionStorage.'
   );
-  signOutGoogleSession();
+  await signOutGoogleSession();
   clearActiveProfileSession(sessionStore);
   assert(
     getValidInMemoryDriveToken('sub-account-A') === null &&
@@ -426,16 +661,34 @@ async function runTests(): Promise<void> {
 
   let device1Online = true;
   let device1Token: string | null = 'ya29.device1_valid';
+  let refreshHook: (
+    sub: string
+  ) => Promise<{ accessToken: string | null; revoked?: boolean }> = async () => ({
+    accessToken: null,
+    revoked: false,
+  });
+
   const syncDev1 = new CloudSyncService({
     fetchFn: driveServer.createFetch(),
     storage: device1Store,
     isOnlineFn: () => device1Online,
     getTokenFn: () => device1Token,
+    refreshTokenFn: (sub) => refreshHook(sub),
     onTokenInvalidated: () => {
       device1Token = null;
     },
     nowFn: () => '2026-12-12T10:00:00.000Z',
   });
+
+  // Disabled sync must report exact `'disabled'` status (NOT 'disconnected')
+  const disabledRes = await syncDev1.syncAccountProgress(
+    'sub-user-1',
+    device1Guest
+  );
+  assert(
+    !disabledRes.ok && disabledRes.status === 'disabled',
+    'Sync when driveEnabled=false must return status="disabled".'
+  );
 
   const migPlan1 = await syncDev1.inspectMigrationPlan('sub-user-1');
   assert(
@@ -483,14 +736,20 @@ async function runTests(): Promise<void> {
     'Subsequent sync must update existing file via PATCH without creating duplicate files.'
   );
 
-  // Clean sync when nothing changed -> avoids redundant PATCH write
-  const noopRes = await syncDev1.syncAccountProgress('sub-user-1', dev1Prog);
-  assert(
-    noopRes.ok && noopRes.uploaded === false && driveServer.patchCalls === 1,
-    'Clean sync must skip redundant Drive API write.'
-  );
+  // Repeated reloads -> zero duplicate files & no redundant writes
+  for (let i = 0; i < 3; i += 1) {
+    const reloadSync = await syncDev1.syncAccountProgress('sub-user-1', dev1Prog);
+    assert(
+      reloadSync.ok &&
+        reloadSync.status === 'synced' &&
+        reloadSync.uploaded === false &&
+        driveServer.files.size === 1 &&
+        driveServer.createCalls === 1,
+      'Repeated reloads must never create duplicate files or redundant writes.'
+    );
+  }
 
-  // 5. New Device (Device 2) empty local -> NEVER overwrites existing cloud data
+  // 5. New Device (Device 2) empty local -> NEVER overwrites existing cloud data (both migration & performSync guards!)
   const device2Store = new MemoryStorage();
   let device2Token: string | null = 'ya29.device2_valid';
   const syncDev2 = new CloudSyncService({
@@ -498,36 +757,58 @@ async function runTests(): Promise<void> {
     storage: device2Store,
     isOnlineFn: () => true,
     getTokenFn: () => device2Token,
+    refreshTokenFn: async () => ({ accessToken: null, revoked: false }),
     onTokenInvalidated: () => {
       device2Token = null;
     },
     nowFn: () => '2026-12-12T10:05:00.000Z',
   });
 
-  const migPlan2 = await syncDev2.inspectMigrationPlan('sub-user-1');
-  assert(
-    migPlan2.scenario === 'restore_cloud_to_empty_local' &&
-      migPlan2.cloudMetrics?.completedLessonsCount === 2,
-    'Empty new device must detect restore_cloud_to_empty_local and never overwrite cloud.'
-  );
-  const restoreRes2 = await syncDev2.executeMigrationDecision(
+  // Even if performSync is somehow invoked with an empty local default + dirty=true, it MUST pull cloud instead of overwriting!
+  saveAccountSyncMeta(
     'sub-user-1',
-    migPlan2,
-    'use_cloud'
+    {
+      ...loadAccountSyncMeta('sub-user-1', device2Store),
+      driveEnabled: true,
+      dirty: true,
+      migrationCompleted: true,
+    },
+    device2Store
+  );
+  const guardRes = await syncDev2.syncAccountProgress(
+    'sub-user-1',
+    createDefaultUserProgress(),
+    { forceUpload: true }
   );
   assert(
     Boolean(
-      restoreRes2.ok &&
-        restoreRes2.uploaded === false &&
-        restoreRes2.downloaded === true &&
-        restoreRes2.progress?.completedLessonIds.includes('pinyin-01') &&
-        restoreRes2.progress?.completedLessonIds.includes('pinyin-02')
+      guardRes.ok &&
+        guardRes.uploaded === false &&
+        guardRes.downloaded === true &&
+        guardRes.progress?.completedLessonIds.includes('pinyin-01') &&
+        guardRes.progress?.completedLessonIds.includes('pinyin-02')
     ),
-    'Restoring from Drive on empty device must download cloud progress without overwriting cloud.'
+    'Empty/uninitialized local state must NEVER overwrite non-empty cloud progress even when dirty/forceUpload is set.'
+  );
+
+  // Also verify inspectMigrationPlan on fresh Device 3
+  const device3Store = new MemoryStorage();
+  const syncDev3 = new CloudSyncService({
+    fetchFn: driveServer.createFetch(),
+    storage: device3Store,
+    isOnlineFn: () => true,
+    getTokenFn: () => 'ya29.device3_valid',
+    refreshTokenFn: async () => ({ accessToken: null, revoked: false }),
+    nowFn: () => '2026-12-12T10:06:00.000Z',
+  });
+  const migPlan3 = await syncDev3.inspectMigrationPlan('sub-user-1');
+  assert(
+    migPlan3.scenario === 'restore_cloud_to_empty_local' &&
+      migPlan3.cloudMetrics?.completedLessonsCount === 2,
+    'Empty new device must detect restore_cloud_to_empty_local and never overwrite cloud.'
   );
 
   // 6. Two-device concurrent edits: lesson union, XP dedup, Streak, favorite tombstone, SRS conflict snapshot
-  // Device 1 removes favorite hsk1-v002 at 11:00, completes hsk1-01 on 2026-12-12, reviews hsk1-v001 as 'easy'
   let dev1Concurrent = loadProgressForNamespace('sub-user-1', device1Store);
   dev1Concurrent = markLessonCompleted(
     dev1Concurrent,
@@ -565,7 +846,6 @@ async function runTests(): Promise<void> {
   );
   assert(dev1Upload.ok, 'Device 1 concurrent upload should succeed.');
 
-  // Device 2 (still on older rev) completes hsk1-02 + duplicate pinyin-01 XP + reviews hsk1-v001 as 'again' concurrently!
   let dev2Concurrent = loadProgressForNamespace('sub-user-1', device2Store);
   dev2Concurrent = markLessonCompleted(
     dev2Concurrent,
@@ -605,31 +885,26 @@ async function runTests(): Promise<void> {
     'Two-device concurrent sync should merge cleanly and flag concurrent SRS conflict.'
   );
   const mergedProg = dev2MergeSync.progress!;
-  // Lesson union
   assert(
     ['pinyin-01', 'pinyin-02', 'hsk1-01', 'hsk1-02'].every((id) =>
       mergedProg.completedLessonIds.includes(id)
     ),
     'Lesson union must preserve all completed lessons from both devices.'
   );
-  // Favorite tombstone preserved!
   assert(
     mergedProg.favoriteVocabIds.includes('hsk1-v001') &&
       !mergedProg.favoriteVocabIds.includes('hsk1-v002'),
     'Intentional favorite removal tombstone from Device 1 must NOT be resurrected by Device 2.'
   );
-  // XP deduplication (no XP inflation! 4 lessons * 25 XP + 1 deduplicated review * 10 XP = 110 XP)
   const expectedMinXp = 25 * 4 + 10;
   assert(
     mergedProg.totalXp === expectedMinXp,
     `XP must be deduplicated cleanly (expected ${expectedMinXp}, got ${mergedProg.totalXp}).`
   );
-  // Accurate Streak from actual dates (2026-12-10, 2026-12-11, 2026-12-12 => 3 days!)
   assert(
     calculateStreakDays(mergedProg.xpByDate, '2026-12-12') === 3,
     'Streak must be accurately calculated as 3 consecutive study days.'
   );
-  // Conflict recovery snapshot saved locally on Device 2!
   const dev2Snaps = loadLocalRecoverySnapshots('sub-user-1', device2Store);
   assert(
     dev2Snaps.some((s) => s.reason === 'conflict_snapshot'),
@@ -746,7 +1021,31 @@ async function runTests(): Promise<void> {
     'Online reconnect must upload pending offline edits and clear dirty flag.'
   );
 
-  // 10. Expired token (401) -> clears token, reports reauth_required, no fake refresh
+  // 10a. Expired token (401) WITH server silent refresh -> recovers automatically in 1 retry with ZERO popup!
+  let silentRefreshCount = 0;
+  refreshHook = async () => {
+    silentRefreshCount += 1;
+    device1Token = 'ya29.auto_refreshed_server_token';
+    return { accessToken: device1Token, revoked: false };
+  };
+  driveServer.force401Once = true;
+  const silentRecoverRes = await syncDev1.syncAccountProgress(
+    'sub-user-1',
+    loadProgressForNamespace('sub-user-1', device1Store)
+  );
+  assert(
+    silentRecoverRes.ok &&
+      silentRecoverRes.status === 'synced' &&
+      silentRefreshCount === 1,
+    'Single 401 in server_session mode must silently refresh token once and complete sync.'
+  );
+
+  // 10b. Persistent 401 (no valid refresh) -> max 1 retry, clears token, reports reauth_required, zero infinite loops
+  let failedRefreshCount = 0;
+  refreshHook = async () => {
+    failedRefreshCount += 1;
+    return { accessToken: null, revoked: false };
+  };
   driveServer.force401 = true;
   const expiredRes = await syncDev1.syncAccountProgress(
     'sub-user-1',
@@ -756,11 +1055,29 @@ async function runTests(): Promise<void> {
   assert(
     !expiredRes.ok &&
       expiredRes.status === 'reauth_required' &&
-      device1Token === null,
-    '401 response must invalidate in-memory token and require explicit re-authorization.'
+      device1Token === null &&
+      failedRefreshCount === 1,
+    'Unrecoverable 401 must try refresh at most once, clear RAM token, and transition to reauth_required.'
   );
   driveServer.force401 = false;
   device1Token = 'ya29.reauthorized_valid';
+
+  // 10c. Revoked Google Drive permission (403) -> immediately clears RAM token & reports reauth_required + driveRevoked=true
+  driveServer.force403 = true;
+  const revokedRes = await syncDev1.syncAccountProgress(
+    'sub-user-1',
+    loadProgressForNamespace('sub-user-1', device1Store)
+  );
+  assert(
+    !revokedRes.ok &&
+      revokedRes.status === 'reauth_required' &&
+      revokedRes.driveRevoked === true &&
+      device1Token === null &&
+      loadAccountSyncMeta('sub-user-1', device1Store).driveEnabled === true,
+    '403 revoked Drive permission must invalidate RAM token, keep driveEnabled=true, and report reauth_required + driveRevoked.'
+  );
+  driveServer.force403 = false;
+  device1Token = 'ya29.reconnected_after_revoke';
 
   // 11. Invalid/corrupted cloud JSON & accountId mismatch -> rejected safely without crashing
   const invalidValidation = validateCloudProgressDocument(
@@ -803,7 +1120,6 @@ async function runTests(): Promise<void> {
     'Device-local TTS URIs and endpoints must NOT be uploaded to Google Drive.'
   );
 
-  // Also test mergeProgressDocuments directly for determinism
   const directMerge = mergeProgressDocuments(
     strippedDoc,
     strippedDoc,
@@ -833,7 +1149,7 @@ async function runTests(): Promise<void> {
     'Deleting cloud data must delete Drive file and preserve local progress.'
   );
 
-  // 13. Static UI copy & security hygiene verification
+  // 13. Static UI copy, reconnect UX, & security hygiene verification
   const rootDir = process.cwd();
   const modalSource = fs.readFileSync(
     path.join(rootDir, 'src/components/AuthAccountModal.tsx'),
@@ -856,30 +1172,66 @@ async function runTests(): Promise<void> {
     );
   }
 
-  // Verify Phase 03 docs exist
-  for (const docFile of [
+  const sidebarSource = fs.readFileSync(
+    path.join(rootDir, 'src/components/AccountSidebarCard.tsx'),
+    'utf8'
+  );
+  const settingsSource = fs.readFileSync(
+    path.join(rootDir, 'src/components/SettingsView.tsx'),
+    'utf8'
+  );
+  assert(
+    sidebarSource.includes('Kết nối lại Google Drive') &&
+      settingsSource.includes('Kết nối lại Google Drive'),
+    'Both AccountSidebarCard and SettingsView must display "Kết nối lại Google Drive" for reauth_required.'
+  );
+
+  // Security check: ZERO client secrets in src/
+  const srcFiles = [
+    'src/services/googleAuthService.ts',
+    'src/services/cloudSyncService.ts',
+    'src/config/googleAuthConfig.ts',
+    'src/App.tsx',
+  ];
+  for (const rel of srcFiles) {
+    const content = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert(
+      !content.includes('VITE_GOOGLE_CLIENT_SECRET') &&
+        !content.includes('GOOGLE_CLIENT_SECRET'),
+      `Frontend file ${rel} must NEVER reference GOOGLE_CLIENT_SECRET.`
+    );
+  }
+
+  // Verify Phase 03 docs & Vercel API handlers exist
+  for (const reqFile of [
     'docs/PHASE03_IMPLEMENTATION.md',
     'docs/GOOGLE_AUTH_SETUP.md',
     'docs/CLOUD_SYNC_ARCHITECTURE.md',
     'docs/PHASE03_TEST_CHECKLIST.md',
+    'api/_lib/googleOAuthSession.ts',
+    'api/auth/session.ts',
+    'api/auth/exchange.ts',
+    'api/auth/refresh.ts',
+    'api/auth/logout.ts',
   ]) {
     assert(
-      fs.existsSync(path.join(rootDir, docFile)),
-      `Required documentation file missing: ${docFile}`
+      fs.existsSync(path.join(rootDir, reqFile)),
+      `Required file missing: ${reqFile}`
     );
   }
 
   // Clean up test token
   clearInMemoryDriveToken();
+  __resetAuthRuntimeStateForTest('unknown');
 
-  console.log('✅ Phase 03 Google Auth & Cloud Sync Verification PASSED');
+  console.log('✅ Phase 03 & Google Drive Sync Persistence Hotfix Verification PASSED');
   console.log({
     releaseVersion: APP_RELEASE_VERSION,
     schemaVersion: CLOUD_SYNC_SCHEMA_VERSION,
     driveCreateCalls: driveServer.createCalls,
     drivePatchCalls: driveServer.patchCalls,
     driveDeleteCalls: driveServer.deleteCalls,
-    verifiedScenarios: 13,
+    verifiedScenarios: 17,
   });
 }
 

@@ -28,6 +28,7 @@ import {
 import {
   clearInMemoryDriveToken,
   getValidInMemoryDriveToken,
+  refreshDriveTokenFromServer,
 } from './googleAuthService';
 import { createDefaultUserProgress } from './storageService';
 
@@ -48,18 +49,21 @@ export class CloudSyncError extends Error {
   readonly code: CloudSyncErrorCode;
   readonly messageVi: string;
   readonly httpStatus?: number;
+  readonly revoked?: boolean;
 
   constructor(
     code: CloudSyncErrorCode,
     messageVi: string,
     httpStatus?: number,
-    detail?: string
+    detail?: string,
+    revoked?: boolean
   ) {
     super(detail || messageVi);
     this.name = 'CloudSyncError';
     this.code = code;
     this.messageVi = messageVi;
     this.httpStatus = httpStatus;
+    this.revoked = revoked;
   }
 }
 
@@ -76,6 +80,9 @@ export interface CloudSyncEnv {
   storage?: StorageLike;
   isOnlineFn?: () => boolean;
   getTokenFn?: (accountSub: string) => string | null;
+  refreshTokenFn?: (
+    accountSub: string
+  ) => Promise<{ accessToken: string | null; revoked?: boolean }>;
   onTokenInvalidated?: () => void;
   nowFn?: () => string;
 }
@@ -89,6 +96,7 @@ export interface CloudSyncResult {
   hadConflict?: boolean;
   uploaded?: boolean;
   downloaded?: boolean;
+  driveRevoked?: boolean;
 }
 
 function buildMultipartBody(
@@ -120,6 +128,9 @@ export class CloudSyncService {
   private readonly storage?: StorageLike;
   private readonly isOnlineFn: () => boolean;
   private readonly getTokenFn: (accountSub: string) => string | null;
+  private readonly refreshTokenFn: (
+    accountSub: string
+  ) => Promise<{ accessToken: string | null; revoked?: boolean }>;
   private readonly onTokenInvalidated: () => void;
   private readonly nowFn: () => string;
   private readonly inFlightByAccount = new Map<string, Promise<CloudSyncResult>>();
@@ -135,6 +146,7 @@ export class CloudSyncService {
       env.isOnlineFn ||
       (() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true));
     this.getTokenFn = env.getTokenFn || getValidInMemoryDriveToken;
+    this.refreshTokenFn = env.refreshTokenFn || refreshDriveTokenFromServer;
     this.onTokenInvalidated =
       env.onTokenInvalidated ||
       (() => clearInMemoryDriveToken({ revokeRemote: false }));
@@ -150,21 +162,43 @@ export class CloudSyncService {
     }
   }
 
-  private requireAccessToken(accountSub: string): string {
-    const token = this.getTokenFn(accountSub);
-    if (!token) {
+  private async resolveAccessToken(accountSub: string): Promise<{
+    token: string | null;
+    revoked: boolean;
+  }> {
+    const existing = this.getTokenFn(accountSub);
+    if (existing) {
+      return { token: existing, revoked: false };
+    }
+    const refreshed = await this.refreshTokenFn(accountSub);
+    if (refreshed.accessToken) {
+      return { token: refreshed.accessToken, revoked: false };
+    }
+    return { token: null, revoked: Boolean(refreshed.revoked) };
+  }
+
+  private async requireAccessToken(accountSub: string): Promise<string> {
+    const resolved = await this.resolveAccessToken(accountSub);
+    if (!resolved.token) {
       throw new CloudSyncError(
-        'TOKEN_EXPIRED',
-        'Phiên quyền Google Drive đã hết hạn hoặc chưa được cấp. Vui lòng cấp lại quyền Google Drive.'
+        resolved.revoked ? 'PERMISSION_DENIED' : 'TOKEN_EXPIRED',
+        resolved.revoked
+          ? 'Quyền truy cập Google Drive đã bị thu hồi. Vui lòng kết nối lại Google Drive.'
+          : 'Phiên quyền Google Drive đã hết hạn hoặc cần khôi phục. Vui lòng kết nối lại Google Drive.',
+        resolved.revoked ? 403 : 401,
+        undefined,
+        resolved.revoked
       );
     }
-    return token;
+    return resolved.token;
   }
 
   private async authorizedFetch(
     url: string,
     accessToken: string,
-    init: RequestInit = {}
+    init: RequestInit = {},
+    accountSub?: string,
+    hasRetriedAfterRefresh = false
   ): Promise<Response> {
     this.assertOnline();
 
@@ -187,19 +221,47 @@ export class CloudSyncService {
     }
 
     if (response.status === 401) {
+      // Allow AT MOST ONE silent server refresh attempt (zero retry loops)
+      if (!hasRetriedAfterRefresh && accountSub) {
+        const refreshed = await this.refreshTokenFn(accountSub);
+        if (refreshed.accessToken) {
+          return this.authorizedFetch(
+            url,
+            refreshed.accessToken,
+            init,
+            accountSub,
+            true
+          );
+        }
+        if (refreshed.revoked) {
+          this.onTokenInvalidated();
+          throw new CloudSyncError(
+            'PERMISSION_DENIED',
+            'Quyền truy cập Google Drive đã bị thu hồi. Vui lòng kết nối lại Google Drive.',
+            403,
+            undefined,
+            true
+          );
+        }
+      }
+
       this.onTokenInvalidated();
       throw new CloudSyncError(
         'TOKEN_EXPIRED',
-        'Quyền truy cập Google Drive đã hết hạn. Vui lòng cấp lại quyền Google Drive.',
+        'Quyền truy cập Google Drive đã hết hạn. Vui lòng kết nối lại Google Drive.',
         401
       );
     }
 
     if (response.status === 403) {
+      // Immediately clear RAM token when Drive revokes/rejects appDataFolder access
+      this.onTokenInvalidated();
       throw new CloudSyncError(
         'PERMISSION_DENIED',
-        'Google Drive từ chối quyền truy cập appDataFolder. Vui lòng cấp lại quyền Google Drive.',
-        403
+        'Google Drive từ chối quyền truy cập hoặc quyền đã bị thu hồi. Vui lòng kết nối lại Google Drive.',
+        403,
+        undefined,
+        true
       );
     }
 
@@ -217,7 +279,10 @@ export class CloudSyncService {
   /**
    * Lists all non-trashed progress files inside Google Drive appDataFolder, newest first.
    */
-  async findProgressFiles(accessToken: string): Promise<DriveFileMetadata[]> {
+  async findProgressFiles(
+    accessToken: string,
+    accountSub?: string
+  ): Promise<DriveFileMetadata[]> {
     const q = encodeURIComponent(
       `name='${CLOUD_PROGRESS_FILENAME}' and trashed=false`
     );
@@ -227,9 +292,12 @@ export class CloudSyncService {
     const orderBy = encodeURIComponent('modifiedTime desc');
     const url = `${DRIVE_FILES_API}?spaces=appDataFolder&q=${q}&fields=${fields}&orderBy=${orderBy}&pageSize=10`;
 
-    const resp = await this.authorizedFetch(url, accessToken, {
-      method: 'GET',
-    });
+    const resp = await this.authorizedFetch(
+      url,
+      accessToken,
+      { method: 'GET' },
+      accountSub
+    );
     const data = (await resp.json()) as { files?: DriveFileMetadata[] };
     return Array.isArray(data.files) ? data.files : [];
   }
@@ -243,9 +311,12 @@ export class CloudSyncService {
     expectedAccountSub?: string
   ): Promise<CloudProgressDocument> {
     const url = `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?alt=media`;
-    const resp = await this.authorizedFetch(url, accessToken, {
-      method: 'GET',
-    });
+    const resp = await this.authorizedFetch(
+      url,
+      accessToken,
+      { method: 'GET' },
+      expectedAccountSub
+    );
 
     let rawJson: unknown;
     try {
@@ -283,7 +354,8 @@ export class CloudSyncService {
    */
   async createProgressFile(
     accessToken: string,
-    doc: CloudProgressDocument
+    doc: CloudProgressDocument,
+    accountSub?: string
   ): Promise<DriveFileMetadata> {
     const metadata = {
       name: CLOUD_PROGRESS_FILENAME,
@@ -297,13 +369,18 @@ export class CloudSyncService {
     const fields = encodeURIComponent('id,name,modifiedTime,size,version');
     const url = `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=${fields}`;
 
-    const resp = await this.authorizedFetch(url, accessToken, {
-      method: 'POST',
-      headers: {
-        'Content-Type': contentType,
+    const resp = await this.authorizedFetch(
+      url,
+      accessToken,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': contentType,
+        },
+        body,
       },
-      body,
-    });
+      accountSub
+    );
 
     return (await resp.json()) as DriveFileMetadata;
   }
@@ -314,7 +391,8 @@ export class CloudSyncService {
   async updateProgressFile(
     accessToken: string,
     fileId: string,
-    doc: CloudProgressDocument
+    doc: CloudProgressDocument,
+    accountSub?: string
   ): Promise<DriveFileMetadata> {
     const metadata = {
       name: CLOUD_PROGRESS_FILENAME,
@@ -329,13 +407,18 @@ export class CloudSyncService {
       fileId
     )}?uploadType=multipart&fields=${fields}`;
 
-    const resp = await this.authorizedFetch(url, accessToken, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': contentType,
+    const resp = await this.authorizedFetch(
+      url,
+      accessToken,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': contentType,
+        },
+        body,
       },
-      body,
-    });
+      accountSub
+    );
 
     return (await resp.json()) as DriveFileMetadata;
   }
@@ -343,9 +426,18 @@ export class CloudSyncService {
   /**
    * Deletes a single file from appDataFolder.
    */
-  async deleteFileById(accessToken: string, fileId: string): Promise<void> {
+  async deleteFileById(
+    accessToken: string,
+    fileId: string,
+    accountSub?: string
+  ): Promise<void> {
     const url = `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}`;
-    await this.authorizedFetch(url, accessToken, { method: 'DELETE' });
+    await this.authorizedFetch(
+      url,
+      accessToken,
+      { method: 'DELETE' },
+      accountSub
+    );
   }
 
   /**
@@ -360,14 +452,16 @@ export class CloudSyncService {
     doc: CloudProgressDocument | null;
     duplicateIdsToCleanup: string[];
   }> {
-    const files = await this.findProgressFiles(accessToken);
+    const files = await this.findProgressFiles(accessToken, accountSub);
     if (files.length === 0) {
       return { file: null, doc: null, duplicateIdsToCleanup: [] };
     }
 
+    const activeToken = this.getTokenFn(accountSub) || accessToken;
+
     if (files.length === 1) {
       const doc = await this.downloadProgressFile(
-        accessToken,
+        activeToken,
         files[0].id,
         accountSub
       );
@@ -383,7 +477,7 @@ export class CloudSyncService {
     for (const file of files) {
       try {
         const doc = await this.downloadProgressFile(
-          accessToken,
+          this.getTokenFn(accountSub) || activeToken,
           file.id,
           accountSub
         );
@@ -451,7 +545,7 @@ export class CloudSyncService {
     accountSub: string,
     activeLocalProgress?: UserProgress
   ): Promise<MigrationPlan> {
-    const accessToken = this.requireAccessToken(accountSub);
+    const accessToken = await this.requireAccessToken(accountSub);
     const hasAccountLocal = hasStoredProgressForAccount(
       accountSub,
       this.storage
@@ -515,7 +609,7 @@ export class CloudSyncService {
     plan: MigrationPlan,
     decision: MigrationDecision
   ): Promise<CloudSyncResult> {
-    const accessToken = this.requireAccessToken(accountSub);
+    const accessToken = await this.requireAccessToken(accountSub);
     const deviceId = getOrCreateDeviceId(this.storage);
     const nowIso = this.nowFn();
     const prevMeta = loadAccountSyncMeta(accountSub, this.storage);
@@ -615,9 +709,15 @@ export class CloudSyncService {
     let savedRevision = plan.cloudDoc?.revision ?? 1;
 
     if (docToUpload) {
+      const latestToken = this.getTokenFn(accountSub) || accessToken;
       const fileMeta = savedFileId
-        ? await this.updateProgressFile(accessToken, savedFileId, docToUpload)
-        : await this.createProgressFile(accessToken, docToUpload);
+        ? await this.updateProgressFile(
+            latestToken,
+            savedFileId,
+            docToUpload,
+            accountSub
+          )
+        : await this.createProgressFile(latestToken, docToUpload, accountSub);
       savedFileId = fileMeta.id;
       savedModifiedTime = fileMeta.modifiedTime || nowIso;
       savedRevision = docToUpload.revision;
@@ -627,6 +727,7 @@ export class CloudSyncService {
     // Save isolated account progress & sync metadata ONLY after Drive API verified success
     saveProgressForNamespace(accountSub, finalProgress, this.storage);
     const nextMeta: AccountSyncMeta = {
+      ...prevMeta,
       driveEnabled: true,
       dirty: false,
       pendingReason: null,
@@ -635,6 +736,8 @@ export class CloudSyncService {
       cloudFileId: savedFileId,
       lastRemoteModifiedTime: savedModifiedTime,
       migrationCompleted: true,
+      driveAuthorizedAt: prevMeta.driveAuthorizedAt || nowIso,
+      lastAuthErrorCode: null,
     };
     saveAccountSyncMeta(accountSub, nextMeta, this.storage);
 
@@ -682,9 +785,9 @@ export class CloudSyncService {
     if (!meta.driveEnabled) {
       return {
         ok: false,
-        status: 'disconnected',
+        status: 'disabled',
         meta,
-        messageVi: 'Đồng bộ Google Drive chưa được bật cho tài khoản này.',
+        messageVi: 'Đồng bộ Google Drive đang tắt cho tài khoản này.',
       };
     }
 
@@ -698,21 +801,31 @@ export class CloudSyncService {
         ok: false,
         status: 'offline',
         meta: offlineMeta,
-        messageVi: 'Đang học ngoại tuyến — tiến độ vẫn được lưu cục bộ.',
+        messageVi: 'Mất kết nối mạng — tiến độ vẫn được lưu cục bộ.',
       };
     }
 
-    const accessToken = this.getTokenFn(accountSub);
-    if (!accessToken) {
+    const resolvedAuth = await this.resolveAccessToken(accountSub);
+    if (!resolvedAuth.token) {
+      const nextMeta: AccountSyncMeta = {
+        ...meta,
+        lastAuthErrorCode: resolvedAuth.revoked
+          ? 'PERMISSION_DENIED'
+          : 'TOKEN_EXPIRED',
+      };
+      saveAccountSyncMeta(accountSub, nextMeta, this.storage);
       return {
         ok: false,
         status: 'reauth_required',
-        meta,
-        messageVi:
-          'Phiên quyền Google Drive đã hết hạn. Vui lòng cấp lại quyền để tiếp tục đồng bộ.',
+        meta: nextMeta,
+        driveRevoked: resolvedAuth.revoked,
+        messageVi: resolvedAuth.revoked
+          ? 'Quyền truy cập Google Drive đã bị thu hồi. Vui lòng kết nối lại Google Drive.'
+          : 'Phiên quyền Google Drive cần được kết nối lại để tiếp tục đồng bộ.',
       };
     }
 
+    let accessToken = resolvedAuth.token;
     const deviceId = getOrCreateDeviceId(this.storage);
     let workingProgress = localProgress;
     let workingMeta = meta;
@@ -721,14 +834,19 @@ export class CloudSyncService {
     try {
       for (let attempt = 0; attempt <= MAX_STALE_RETRY_ATTEMPTS; attempt += 1) {
         const nowIso = this.nowFn();
+        accessToken = this.getTokenFn(accountSub) || accessToken;
         const { file, doc: remoteDoc, duplicateIdsToCleanup } =
           await this.resolveCanonicalRemoteFile(accessToken, accountSub);
+        accessToken = this.getTokenFn(accountSub) || accessToken;
 
         // Case 1: No remote file exists yet -> create once
         if (!file || !remoteDoc) {
           const localMetrics = summarizeProgressMetrics(workingProgress);
           // Safety guard: never silently overwrite a previously synced account with empty local data
-          if (!localMetrics.hasMeaningfulProgress && workingMeta.lastSyncedRevision > 0) {
+          if (
+            !localMetrics.hasMeaningfulProgress &&
+            workingMeta.lastSyncedRevision > 0
+          ) {
             return {
               ok: false,
               status: 'error',
@@ -745,7 +863,11 @@ export class CloudSyncService {
             deviceId,
             nowIso
           );
-          const created = await this.createProgressFile(accessToken, newDoc);
+          const created = await this.createProgressFile(
+            accessToken,
+            newDoc,
+            accountSub
+          );
           const nextMeta: AccountSyncMeta = {
             ...workingMeta,
             driveEnabled: true,
@@ -756,6 +878,7 @@ export class CloudSyncService {
             cloudFileId: created.id,
             lastRemoteModifiedTime: created.modifiedTime || nowIso,
             migrationCompleted: true,
+            lastAuthErrorCode: null,
           };
           saveProgressForNamespace(accountSub, workingProgress, this.storage);
           saveAccountSyncMeta(accountSub, nextMeta, this.storage);
@@ -766,6 +889,42 @@ export class CloudSyncService {
             meta: nextMeta,
             uploaded: true,
             downloaded: false,
+          };
+        }
+
+        const localMetrics = summarizeProgressMetrics(workingProgress);
+        const remoteAsProgress = cloudDocumentToUserProgress(
+          remoteDoc,
+          workingProgress.preferences
+        );
+        const remoteMetrics = summarizeProgressMetrics(remoteAsProgress);
+
+        // Safety guard: NEVER overwrite non-empty cloud progress with an empty/uninitialized local state!
+        if (
+          !localMetrics.hasMeaningfulProgress &&
+          remoteMetrics.hasMeaningfulProgress
+        ) {
+          const nextMeta: AccountSyncMeta = {
+            ...workingMeta,
+            driveEnabled: true,
+            dirty: false,
+            pendingReason: null,
+            lastSyncedRevision: remoteDoc.revision,
+            lastSyncedAt: nowIso,
+            cloudFileId: file.id,
+            lastRemoteModifiedTime: file.modifiedTime || nowIso,
+            migrationCompleted: true,
+            lastAuthErrorCode: null,
+          };
+          saveProgressForNamespace(accountSub, remoteAsProgress, this.storage);
+          saveAccountSyncMeta(accountSub, nextMeta, this.storage);
+          return {
+            ok: true,
+            status: 'synced',
+            progress: remoteAsProgress,
+            meta: nextMeta,
+            uploaded: false,
+            downloaded: true,
           };
         }
 
@@ -789,6 +948,7 @@ export class CloudSyncService {
               file.modifiedTime || workingMeta.lastRemoteModifiedTime,
             lastSyncedAt: nowIso,
             dirty: false,
+            lastAuthErrorCode: null,
           };
           saveAccountSyncMeta(accountSub, confirmedMeta, this.storage);
           return {
@@ -803,10 +963,6 @@ export class CloudSyncService {
 
         // Case 3: Remote changed and local has NO pending edits -> cleanly pull remote
         if (remoteChanged && !needsUpload) {
-          const restoredProgress = cloudDocumentToUserProgress(
-            remoteDoc,
-            workingProgress.preferences
-          );
           const nextMeta: AccountSyncMeta = {
             ...workingMeta,
             driveEnabled: true,
@@ -817,13 +973,14 @@ export class CloudSyncService {
             cloudFileId: file.id,
             lastRemoteModifiedTime: file.modifiedTime || nowIso,
             migrationCompleted: true,
+            lastAuthErrorCode: null,
           };
-          saveProgressForNamespace(accountSub, restoredProgress, this.storage);
+          saveProgressForNamespace(accountSub, remoteAsProgress, this.storage);
           saveAccountSyncMeta(accountSub, nextMeta, this.storage);
           return {
             ok: true,
             status: 'synced',
-            progress: restoredProgress,
+            progress: remoteAsProgress,
             meta: nextMeta,
             uploaded: false,
             downloaded: true,
@@ -878,7 +1035,10 @@ export class CloudSyncService {
 
         // Stale-check immediately before PATCH to detect concurrent remote writes
         if (attempt < MAX_STALE_RETRY_ATTEMPTS && file.modifiedTime) {
-          const latestFiles = await this.findProgressFiles(accessToken);
+          const latestFiles = await this.findProgressFiles(
+            this.getTokenFn(accountSub) || accessToken,
+            accountSub
+          );
           const latestPrimary = latestFiles.find((f) => f.id === file.id);
           if (
             latestPrimary?.modifiedTime &&
@@ -894,15 +1054,20 @@ export class CloudSyncService {
         }
 
         const updatedFile = await this.updateProgressFile(
-          accessToken,
+          this.getTokenFn(accountSub) || accessToken,
           file.id,
-          docToUpload
+          docToUpload,
+          accountSub
         );
 
         // Clean up duplicate files ONLY after primary update succeeds
         for (const dupId of duplicateIdsToCleanup) {
           try {
-            await this.deleteFileById(accessToken, dupId);
+            await this.deleteFileById(
+              this.getTokenFn(accountSub) || accessToken,
+              dupId,
+              accountSub
+            );
           } catch {
             // Non-fatal cleanup error; primary file already holds merged canonical state
           }
@@ -918,6 +1083,7 @@ export class CloudSyncService {
           cloudFileId: updatedFile.id,
           lastRemoteModifiedTime: updatedFile.modifiedTime || nowIso,
           migrationCompleted: true,
+          lastAuthErrorCode: null,
         };
         saveProgressForNamespace(accountSub, workingProgress, this.storage);
         saveAccountSyncMeta(accountSub, nextMeta, this.storage);
@@ -951,10 +1117,16 @@ export class CloudSyncService {
           };
         }
         if (err.code === 'TOKEN_EXPIRED' || err.code === 'PERMISSION_DENIED') {
+          const authErrMeta: AccountSyncMeta = {
+            ...workingMeta,
+            lastAuthErrorCode: err.code,
+          };
+          saveAccountSyncMeta(accountSub, authErrMeta, this.storage);
           return {
             ok: false,
             status: 'reauth_required',
-            meta: workingMeta,
+            meta: authErrMeta,
+            driveRevoked: Boolean(err.revoked || err.code === 'PERMISSION_DENIED'),
             messageVi: err.messageVi,
           };
         }
@@ -983,12 +1155,16 @@ export class CloudSyncService {
     deletedCount: number;
     meta: AccountSyncMeta;
   }> {
-    const accessToken = this.requireAccessToken(accountSub);
-    const files = await this.findProgressFiles(accessToken);
+    const accessToken = await this.requireAccessToken(accountSub);
+    const files = await this.findProgressFiles(accessToken, accountSub);
 
     let deletedCount = 0;
     for (const file of files) {
-      await this.deleteFileById(accessToken, file.id);
+      await this.deleteFileById(
+        this.getTokenFn(accountSub) || accessToken,
+        file.id,
+        accountSub
+      );
       deletedCount += 1;
     }
 
@@ -1002,6 +1178,7 @@ export class CloudSyncService {
       dirty: false,
       driveEnabled: false,
       migrationCompleted: false,
+      lastAuthErrorCode: null,
     };
     saveAccountSyncMeta(accountSub, nextMeta, this.storage);
 

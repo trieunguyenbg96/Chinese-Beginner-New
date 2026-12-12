@@ -77,6 +77,8 @@ export function createDefaultAccountSyncMeta(): AccountSyncMeta {
     cloudFileId: null,
     lastRemoteModifiedTime: null,
     migrationCompleted: false,
+    driveAuthorizedAt: null,
+    lastAuthErrorCode: null,
   };
 }
 
@@ -215,6 +217,14 @@ export function loadAccountSyncMeta(
           ? parsed.lastRemoteModifiedTime
           : null,
       migrationCompleted: Boolean(parsed.migrationCompleted),
+      driveAuthorizedAt:
+        typeof parsed.driveAuthorizedAt === 'string'
+          ? parsed.driveAuthorizedAt
+          : null,
+      lastAuthErrorCode:
+        typeof parsed.lastAuthErrorCode === 'string'
+          ? parsed.lastAuthErrorCode
+          : null,
     };
   } catch {
     return createDefaultAccountSyncMeta();

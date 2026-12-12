@@ -23,26 +23,56 @@ export interface GoogleAccountProfile {
 export type AuthMode = 'guest' | 'google';
 
 /**
- * Exact Vietnamese synchronization status labels required by Phase 03.
+ * Capability of the runtime environment:
+ * - 'server_session': Vercel Serverless /api/auth/* configured with HttpOnly encrypted refresh session.
+ * - 'client_gis_only': Frontend-only GIS mode (no server refresh token persistence across F5).
+ */
+export type AuthBackendMode = 'unknown' | 'server_session' | 'client_gis_only';
+
+/**
+ * Strict separation of identity verification vs cached display profile.
+ * Cached profile in sessionStorage is NEVER treated as verified authentication.
+ */
+export type AuthSessionTrust =
+  | 'none'
+  | 'cached_unverified'
+  | 'verified_server'
+  | 'verified_client';
+
+/**
+ * Exact 9 Vietnamese synchronization status labels required by the persistence hotfix.
  */
 export type CloudSyncStatusCode =
-  | 'disconnected'
+  | 'restoring_session'
+  | 'connecting_drive'
   | 'syncing'
   | 'synced'
-  | 'offline'
   | 'pending'
+  | 'offline'
   | 'reauth_required'
+  | 'disabled'
   | 'error';
 
 export const CLOUD_SYNC_STATUS_LABELS_VI: Record<CloudSyncStatusCode, string> = {
-  disconnected: 'Chưa kết nối',
+  restoring_session: 'Đang khôi phục phiên...',
+  connecting_drive: 'Đang kết nối Google Drive...',
   syncing: 'Đang đồng bộ...',
   synced: 'Đã đồng bộ',
-  offline: 'Đang học ngoại tuyến',
-  pending: 'Có dữ liệu chưa đồng bộ',
-  reauth_required: 'Cần cấp lại quyền Google Drive',
-  error: 'Đồng bộ thất bại — Thử lại',
+  pending: 'Chờ đồng bộ',
+  offline: 'Mất kết nối mạng',
+  reauth_required: 'Cần kết nối lại Google Drive',
+  disabled: 'Đồng bộ đã tắt',
+  error: 'Đồng bộ thất bại',
 };
+
+export interface SessionRestoreResult {
+  backendMode: AuthBackendMode;
+  sessionTrust: AuthSessionTrust;
+  account: GoogleAccountProfile | null;
+  driveAuthorized: boolean;
+  driveRevoked: boolean;
+  transientError: boolean;
+}
 
 /**
  * Preferences safe to synchronize across devices (excludes device-specific TTS voice URIs
@@ -111,6 +141,8 @@ export interface AccountSyncMeta {
   cloudFileId: string | null;
   lastRemoteModifiedTime: string | null;
   migrationCompleted: boolean;
+  driveAuthorizedAt?: string | null;
+  lastAuthErrorCode?: string | null;
 }
 
 export interface LocalRecoverySnapshot {

@@ -51,6 +51,8 @@ import {
 import {
   AccountSyncMeta,
   APP_RELEASE_VERSION,
+  AuthBackendMode,
+  AuthSessionTrust,
   CLOUD_PROGRESS_FILENAME,
   CLOUD_SYNC_STATUS_LABELS_VI,
   CloudSyncStatusCode,
@@ -73,6 +75,9 @@ interface SettingsViewProps {
   onResetProgress: () => void;
   onOpenLegalPage?: (page: 'privacy' | 'terms') => void;
   activeAccount: GoogleAccountProfile | null;
+  sessionTrust: AuthSessionTrust;
+  backendMode: AuthBackendMode;
+  driveRevoked: boolean;
   syncMeta: AccountSyncMeta;
   syncStatus: CloudSyncStatusCode;
   syncFeedbackVi: string | null;
@@ -126,6 +131,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetProgress,
   onOpenLegalPage,
   activeAccount,
+  sessionTrust,
+  backendMode,
+  driveRevoked,
   syncMeta,
   syncStatus,
   syncFeedbackVi,
@@ -380,83 +388,146 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ) : (
           <div className="space-y-4">
             {/* Signed-in Profile & Live Sync Status Card */}
-            <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <UserAvatar account={activeAccount} sizeClass="w-12 h-12" />
-                <div className="min-w-0">
-                  <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-slate-100 truncate">
-                    {activeAccount.name}
-                  </div>
-                  <div className="text-xs text-stone-600 dark:text-slate-400 truncate">
-                    {activeAccount.email}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-stone-800 dark:text-slate-200">
-                      {syncStatus === 'syncing' ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#059669]" />
-                      ) : syncStatus === 'synced' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] dark:text-emerald-400" />
-                      ) : syncStatus === 'offline' ? (
-                        <CloudOff className="w-3.5 h-3.5 text-stone-500" />
-                      ) : syncStatus === 'reauth_required' || syncStatus === 'error' ? (
-                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      ) : (
-                        <Cloud className="w-3.5 h-3.5 text-stone-500" />
-                      )}
-                      <span>{CLOUD_SYNC_STATUS_LABELS_VI[syncStatus]}</span>
-                    </span>
-                    <span className="text-stone-500 dark:text-slate-400 tabular-nums">
-                      Đồng bộ lần cuối: {formatSyncTimestampVi(syncMeta.lastSyncedAt)}
-                    </span>
-                    {syncMeta.lastSyncedRevision > 0 && (
-                      <span className="text-[11px] font-mono text-stone-500 dark:text-slate-400">
-                        Rev #{syncMeta.lastSyncedRevision}
+            <div className="p-4 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <UserAvatar account={activeAccount} sizeClass="w-12 h-12" />
+                  <div className="min-w-0">
+                    <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-slate-100 truncate">
+                      {activeAccount.name}
+                    </div>
+                    <div className="text-xs text-stone-600 dark:text-slate-400 truncate">
+                      {activeAccount.email}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-stone-800 dark:text-slate-200">
+                        {syncStatus === 'restoring_session' ||
+                        syncStatus === 'connecting_drive' ||
+                        syncStatus === 'syncing' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#059669]" />
+                        ) : syncStatus === 'synced' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] dark:text-emerald-400" />
+                        ) : syncStatus === 'offline' ? (
+                          <CloudOff className="w-3.5 h-3.5 text-stone-500" />
+                        ) : syncStatus === 'reauth_required' ||
+                          syncStatus === 'error' ? (
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        ) : (
+                          <Cloud className="w-3.5 h-3.5 text-stone-500" />
+                        )}
+                        <span>{CLOUD_SYNC_STATUS_LABELS_VI[syncStatus]}</span>
                       </span>
-                    )}
+                      <span className="text-stone-500 dark:text-slate-400 tabular-nums">
+                        Đồng bộ lần cuối: {formatSyncTimestampVi(syncMeta.lastSyncedAt)}
+                      </span>
+                      {syncMeta.lastSyncedRevision > 0 && (
+                        <span className="text-[11px] font-mono text-stone-500 dark:text-slate-400">
+                          Rev #{syncMeta.lastSyncedRevision}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {!syncMeta.driveEnabled || syncStatus === 'reauth_required' ? (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {syncStatus === 'restoring_session' ||
+                  syncStatus === 'connecting_drive' ||
+                  syncStatus === 'syncing' ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] opacity-70 rounded-xl"
+                    >
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{CLOUD_SYNC_STATUS_LABELS_VI[syncStatus]}</span>
+                    </button>
+                  ) : !syncMeta.driveEnabled ? (
+                    <button
+                      type="button"
+                      disabled={isCloudActionBusy}
+                      onClick={onEnableOrReauthDrive}
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors"
+                    >
+                      <Cloud className="w-4 h-4" />
+                      <span>Bật đồng bộ Google Drive</span>
+                    </button>
+                  ) : syncStatus === 'reauth_required' ? (
+                    <button
+                      type="button"
+                      disabled={isCloudActionBusy}
+                      onClick={onEnableOrReauthDrive}
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-xl transition-colors"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Kết nối lại Google Drive</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isCloudActionBusy}
+                      onClick={onSyncNow}
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>
+                        {syncStatus === 'error' ? 'Thử đồng bộ lại' : 'Đồng bộ ngay'}
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={isCloudActionBusy}
-                    onClick={onEnableOrReauthDrive}
-                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors"
+                    onClick={onSignOut}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-white hover:bg-stone-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors"
                   >
-                    <Cloud className="w-4 h-4" />
-                    <span>
-                      {syncStatus === 'reauth_required'
-                        ? 'Cấp lại quyền Google Drive'
-                        : 'Bật đồng bộ Google Drive'}
-                    </span>
+                    <LogOut className="w-4 h-4" />
+                    <span>Đăng xuất</span>
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isCloudActionBusy || syncStatus === 'syncing'}
-                    onClick={onSyncNow}
-                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors"
-                  >
-                    <RefreshCw
-                      className={`w-4 h-4 ${
-                        syncStatus === 'syncing' ? 'animate-spin' : ''
-                      }`}
-                    />
-                    <span>Đồng bộ ngay</span>
-                  </button>
-                )}
+                </div>
+              </div>
 
-                <button
-                  type="button"
-                  disabled={isCloudActionBusy}
-                  onClick={onSignOut}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-white hover:bg-stone-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Đăng xuất</span>
-                </button>
+              {/* Strictly Separated Auth / Preference / Drive Connection Readouts */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-stone-200/80 dark:border-slate-800 text-xs">
+                <div className="p-2.5 rounded-lg bg-white/80 dark:bg-[#131F2E] border border-stone-200/70 dark:border-slate-800">
+                  <div className="text-[11px] text-stone-500 dark:text-slate-400">
+                    Phiên xác thực Google
+                  </div>
+                  <div className="font-semibold text-stone-900 dark:text-slate-100 mt-0.5">
+                    {sessionTrust === 'verified_server'
+                      ? 'Đã xác thực máy chủ (HttpOnly)'
+                      : sessionTrust === 'verified_client'
+                      ? 'Đã xác thực trong phiên hiện tại'
+                      : 'Hồ sơ tạm sau tải lại (chưa xác thực lại)'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white/80 dark:bg-[#131F2E] border border-stone-200/70 dark:border-slate-800">
+                  <div className="text-[11px] text-stone-500 dark:text-slate-400">
+                    Tùy chọn đồng bộ đã lưu
+                  </div>
+                  <div className="font-semibold text-stone-900 dark:text-slate-100 mt-0.5">
+                    {syncMeta.driveEnabled
+                      ? 'Đã bật cho tài khoản này'
+                      : 'Đang tắt'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white/80 dark:bg-[#131F2E] border border-stone-200/70 dark:border-slate-800">
+                  <div className="text-[11px] text-stone-500 dark:text-slate-400">
+                    Ủy quyền Google Drive
+                  </div>
+                  <div className="font-semibold text-stone-900 dark:text-slate-100 mt-0.5">
+                    {!syncMeta.driveEnabled
+                      ? 'Chưa kích hoạt'
+                      : driveRevoked
+                      ? 'Quyền đã bị thu hồi — cần kết nối lại'
+                      : syncStatus === 'reauth_required'
+                      ? 'Cần kết nối lại Google Drive'
+                      : syncStatus === 'restoring_session' ||
+                        syncStatus === 'connecting_drive'
+                      ? 'Đang khôi phục kết nối...'
+                      : 'Đang kết nối (appDataFolder)'}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -532,7 +603,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
 
             <p className="text-[11px] text-stone-500 dark:text-slate-400 leading-relaxed">
-              Bảo mật phiên: Token truy cập Google Drive chỉ lưu trong bộ nhớ RAM của thẻ trình duyệt (không lưu vào localStorage). Khi tải lại trang hoặc token hết hạn, ứng dụng sẽ yêu cầu bạn bấm cấp lại quyền một chạm.
+              {backendMode === 'server_session'
+                ? 'Bảo mật phiên máy chủ: Phiên đồng bộ được bảo vệ bằng cookie HttpOnly mã hóa AES-256-GCM ở phía máy chủ và token truy cập Google Drive chỉ lưu trong RAM trình duyệt — tự động khôi phục khi bấm F5 hoặc mở lại trình duyệt mà không hiện lại popup cấp quyền.'
+                : 'Bảo mật phiên trình duyệt (GIS): Token truy cập Google Drive chỉ lưu trong bộ nhớ RAM và không bao giờ lưu vào localStorage. Do máy chủ phiên chưa bật GOOGLE_CLIENT_SECRET/AUTH_COOKIE_SECRET, sau khi tải lại trang (F5) bạn chỉ cần bấm "Kết nối lại Google Drive" một chạm (tùy chọn bật đồng bộ vẫn được giữ nguyên).'}
             </p>
           </div>
         )}

@@ -60,8 +60,10 @@ import { cloudSyncService, CloudSyncError } from './services/cloudSyncService';
 import {
   authorizeGoogleDriveAppData,
   clearInMemoryDriveToken,
+  disconnectGoogleDriveSession,
   GoogleAuthError,
   hasInMemoryDriveToken,
+  restoreApplicationSession,
   restoreSavedGoogleProfileSession,
   signInWithGoogleIdentity,
   signOutGoogleSession,
@@ -75,6 +77,8 @@ import {
 import {
   AccountSyncMeta,
   APP_RELEASE_VERSION,
+  AuthBackendMode,
+  AuthSessionTrust,
   CloudSyncStatusCode,
   GoogleAccountProfile,
   LocalRecoverySnapshot,
@@ -149,18 +153,23 @@ const SYNC_DEBOUNCE_MS = 2500;
 
 function deriveSyncStatus(
   account: GoogleAccountProfile | null,
-  meta: AccountSyncMeta
+  meta: AccountSyncMeta,
+  hasValidDriveAuth?: boolean
 ): CloudSyncStatusCode {
   if (!account || !meta.driveEnabled) {
-    return 'disconnected';
+    return 'disabled';
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'offline';
   }
-  if (!hasInMemoryDriveToken(account.sub)) {
+  const tokenReady =
+    typeof hasValidDriveAuth === 'boolean'
+      ? hasValidDriveAuth
+      : hasInMemoryDriveToken(account.sub);
+  if (!tokenReady) {
     return 'reauth_required';
   }
-  if (meta.dirty) {
+  if (meta.dirty || !meta.lastSyncedAt) {
     return 'pending';
   }
   return 'synced';
@@ -172,6 +181,13 @@ export default function App() {
   const [activeAccount, setActiveAccount] = useState<GoogleAccountProfile | null>(
     () => restoreSavedGoogleProfileSession()
   );
+  // Strictly separate cached display profile from verified authentication!
+  const [sessionTrust, setSessionTrust] = useState<AuthSessionTrust>(() =>
+    restoreSavedGoogleProfileSession() ? 'cached_unverified' : 'none'
+  );
+  const [backendMode, setBackendMode] = useState<AuthBackendMode>('unknown');
+  const [driveRevoked, setDriveRevoked] = useState(false);
+
   const [progress, setProgress] = useState<UserProgress>(() =>
     loadProgressForNamespace(restoreSavedGoogleProfileSession()?.sub ?? null)
   );
@@ -182,11 +198,11 @@ export default function App() {
       : createDefaultAccountSyncMeta();
   });
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatusCode>(() => {
-    const restored = restoreSavedGoogleProfileSession();
-    const meta = restored
-      ? loadAccountSyncMeta(restored.sub)
-      : createDefaultAccountSyncMeta();
-    return deriveSyncStatus(restored, meta);
+    const cached = restoreSavedGoogleProfileSession();
+    if (cached || googleAuthReadiness.loginEnabled) {
+      return 'restoring_session';
+    }
+    return 'disabled';
   });
   const [syncFeedbackVi, setSyncFeedbackVi] = useState<string | null>(null);
   const [recoverySnapshots, setRecoverySnapshots] = useState<
@@ -222,11 +238,13 @@ export default function App() {
   const activeAccountRef = useRef<GoogleAccountProfile | null>(activeAccount);
   const progressRef = useRef<UserProgress>(progress);
   const syncMetaRef = useRef<AccountSyncMeta>(syncMeta);
+  const backendModeRef = useRef<AuthBackendMode>(backendMode);
   const debounceTimerRef = useRef<number | null>(null);
 
   activeAccountRef.current = activeAccount;
   progressRef.current = progress;
   syncMetaRef.current = syncMeta;
+  backendModeRef.current = backendMode;
 
   const cancelPendingDebouncedSync = useCallback(() => {
     if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
@@ -246,7 +264,7 @@ export default function App() {
       const currentProgress = progressRef.current;
 
       if (!account || !meta.driveEnabled) {
-        setSyncStatus('disconnected');
+        setSyncStatus('disabled');
         return;
       }
 
@@ -255,7 +273,11 @@ export default function App() {
         return;
       }
 
-      if (!hasInMemoryDriveToken(account.sub)) {
+      // In client-only GIS mode, never pretend we can silently refresh a wiped RAM token
+      if (
+        !hasInMemoryDriveToken(account.sub) &&
+        backendModeRef.current !== 'server_session'
+      ) {
         setSyncStatus('reauth_required');
         return;
       }
@@ -277,6 +299,7 @@ export default function App() {
       syncMetaRef.current = res.meta;
       setSyncMeta(res.meta);
       setSyncStatus(res.status);
+      setDriveRevoked(Boolean(res.driveRevoked));
       refreshRecoverySnapshots(account.sub);
 
       if (res.ok && res.progress) {
@@ -307,6 +330,169 @@ export default function App() {
   );
 
   /**
+   * 9-Step StrictMode-safe Startup & Reload Restoration Sequence:
+   * 1. Restore & validate authenticated session (GET /api/auth/session) without opening popups.
+   * 2. Identify active Google account (`sub`) cleanly.
+   * 3. Load account-specific persisted sync preference (`AccountSyncMeta`).
+   * 4. Check whether Drive authorization was restored securely (server HttpOnly refresh) or needs manual reconnect.
+   * 5. Retrieve cloud progress BEFORE uploading anything; never overwrite cloud with empty local state.
+   * 6. Update UI strictly from actual Drive outcomes (never fake "Đã đồng bộ" or reset to "Bật đồng bộ").
+   */
+  useEffect(() => {
+    let cancelled = false;
+
+    const restoreOnMount = async () => {
+      setSyncStatus('restoring_session');
+      const restored = await restoreApplicationSession();
+      if (cancelled) return;
+
+      backendModeRef.current = restored.backendMode;
+      setBackendMode(restored.backendMode);
+      setSessionTrust(restored.sessionTrust);
+      setDriveRevoked(restored.driveRevoked);
+
+      if (!restored.account) {
+        const guestProgress = loadProgressForNamespace(null);
+        const defaultMeta = createDefaultAccountSyncMeta();
+        activeAccountRef.current = null;
+        progressRef.current = guestProgress;
+        syncMetaRef.current = defaultMeta;
+        setActiveAccount(null);
+        setProgress(guestProgress);
+        setSyncMeta(defaultMeta);
+        setSyncStatus('disabled');
+        refreshRecoverySnapshots(null);
+        return;
+      }
+
+      const account = restored.account;
+      const acctProgress = loadProgressForNamespace(account.sub);
+      const acctMeta = loadAccountSyncMeta(account.sub);
+
+      activeAccountRef.current = account;
+      progressRef.current = acctProgress;
+      syncMetaRef.current = acctMeta;
+
+      setActiveAccount(account);
+      setProgress(acctProgress);
+      setSyncMeta(acctMeta);
+      refreshRecoverySnapshots(account.sub);
+
+      if (!acctMeta.driveEnabled) {
+        setSyncStatus('disabled');
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      if (!restored.driveAuthorized) {
+        if (restored.driveRevoked) {
+          setSyncStatus('reauth_required');
+          setSyncFeedbackVi(
+            'Quyền truy cập Google Drive đã bị thu hồi từ tài khoản Google. Vui lòng bấm "Kết nối lại Google Drive" để tiếp tục đồng bộ.'
+          );
+          return;
+        }
+        if (restored.transientError) {
+          setSyncStatus('error');
+          setSyncFeedbackVi(
+            'Không thể khôi phục kết nối Google Drive do lỗi mạng tạm thời. Tiến độ cục bộ vẫn được giữ nguyên.'
+          );
+          return;
+        }
+        // Drive sync preference IS enabled, but no RAM token exists (e.g. client_gis_only F5 reload).
+        // Never open an automatic popup and NEVER reset UI to "Bật đồng bộ".
+        setSyncStatus('reauth_required');
+        return;
+      }
+
+      // Server-backed session silently restored a valid short-lived Drive access token!
+      setSyncStatus('connecting_drive');
+      try {
+        if (!acctMeta.migrationCompleted) {
+          const plan = await cloudSyncService.inspectMigrationPlan(
+            account.sub,
+            acctProgress
+          );
+          if (cancelled || activeAccountRef.current?.sub !== account.sub) return;
+
+          if (plan.scenario === 'restore_cloud_to_empty_local') {
+            setSyncStatus('syncing');
+            const res = await cloudSyncService.executeMigrationDecision(
+              account.sub,
+              plan,
+              'use_cloud'
+            );
+            if (cancelled || activeAccountRef.current?.sub !== account.sub) return;
+            if (res.progress) {
+              progressRef.current = res.progress;
+              setProgress(res.progress);
+            }
+            syncMetaRef.current = res.meta;
+            setSyncMeta(res.meta);
+            setSyncStatus(res.status);
+            refreshRecoverySnapshots(account.sub);
+          } else if (plan.scenario === 'both_empty') {
+            setSyncStatus('syncing');
+            const res = await cloudSyncService.executeMigrationDecision(
+              account.sub,
+              plan,
+              'upload_local'
+            );
+            if (cancelled || activeAccountRef.current?.sub !== account.sub) return;
+            if (res.progress) {
+              progressRef.current = res.progress;
+              setProgress(res.progress);
+            }
+            syncMetaRef.current = res.meta;
+            setSyncMeta(res.meta);
+            setSyncStatus(res.status);
+            refreshRecoverySnapshots(account.sub);
+          } else {
+            // Both non-empty or local non-empty with empty cloud -> ask user explicitly!
+            setMigrationPlan(plan);
+            setSyncStatus('pending');
+          }
+          return;
+        }
+
+        await runCloudSync({ reason: 'startup_restore' });
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof CloudSyncError) {
+          if (err.code === 'OFFLINE') {
+            setSyncStatus('offline');
+          } else if (
+            err.code === 'TOKEN_EXPIRED' ||
+            err.code === 'PERMISSION_DENIED'
+          ) {
+            setDriveRevoked(
+              Boolean(err.revoked || err.code === 'PERMISSION_DENIED')
+            );
+            setSyncStatus('reauth_required');
+          } else {
+            setSyncStatus('error');
+          }
+          setSyncFeedbackVi(err.messageVi);
+        } else {
+          setSyncStatus('error');
+          setSyncFeedbackVi(
+            'Không thể hoàn tất khôi phục đồng bộ Google Drive lúc này. Dữ liệu cục bộ vẫn an toàn.'
+          );
+        }
+      }
+    };
+
+    void restoreOnMount();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshRecoverySnapshots, runCloudSync]);
+
+  /**
    * Local-first progress mutation pipeline:
    * 1) Updates UI state and writes immediately to the active namespace (Guest OR Google sub).
    * 2) If signed in with Drive enabled, persists `dirty = true` and schedules a debounced sync.
@@ -335,7 +521,10 @@ export default function App() {
 
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setSyncStatus('offline');
-        } else if (!hasInMemoryDriveToken(account.sub)) {
+        } else if (
+          !hasInMemoryDriveToken(account.sub) &&
+          backendModeRef.current !== 'server_session'
+        ) {
           setSyncStatus('reauth_required');
         } else {
           setSyncStatus('pending');
@@ -364,7 +553,10 @@ export default function App() {
         setSyncStatus('offline');
         return;
       }
-      if (hasInMemoryDriveToken(account.sub)) {
+      if (
+        hasInMemoryDriveToken(account.sub) ||
+        backendModeRef.current === 'server_session'
+      ) {
         void runCloudSync({ reason: 'tab_visible' });
       } else {
         setSyncStatus('reauth_required');
@@ -375,7 +567,10 @@ export default function App() {
       const account = activeAccountRef.current;
       const meta = syncMetaRef.current;
       if (!account || !meta.driveEnabled) return;
-      if (hasInMemoryDriveToken(account.sub)) {
+      if (
+        hasInMemoryDriveToken(account.sub) ||
+        backendModeRef.current === 'server_session'
+      ) {
         void runCloudSync({ reason: 'network_online' });
       } else {
         setSyncStatus('reauth_required');
@@ -677,7 +872,8 @@ export default function App() {
     setAuthBusy(true);
     setAuthErrorVi(null);
     try {
-      const profile = await signInWithGoogleIdentity();
+      const signInRes = await signInWithGoogleIdentity();
+      const { profile } = signInRes;
       cancelPendingDebouncedSync();
 
       // Switch strictly to this Google account's isolated namespace
@@ -688,22 +884,71 @@ export default function App() {
       activeAccountRef.current = profile;
       progressRef.current = acctProgress;
       syncMetaRef.current = acctMeta;
+      backendModeRef.current = signInRes.backendMode;
 
       setActiveAccount(profile);
+      setSessionTrust(signInRes.sessionTrust);
+      setBackendMode(signInRes.backendMode);
+      setDriveRevoked(false);
       setProgress(acctProgress);
       setSyncMeta(acctMeta);
-      setSyncStatus(deriveSyncStatus(profile, acctMeta));
+      setSyncStatus(
+        deriveSyncStatus(profile, acctMeta, signInRes.driveAuthorized)
+      );
       setSyncFeedbackVi(null);
       refreshRecoverySnapshots(profile.sub);
       setLoginModalOpen(false);
 
       // Step 2 (Separated incremental authorization): ask user before Drive scope
       if (!acctMeta.driveEnabled) {
-        setDriveConsentErrorVi(null);
-        setDriveConsentOpen(true);
+        if (signInRes.driveAuthorized) {
+          // Server session already returned Drive scope -> persist preference & check migration cleanly
+          const nowIso = new Date().toISOString();
+          const enabledMeta: AccountSyncMeta = {
+            ...acctMeta,
+            driveEnabled: true,
+            driveAuthorizedAt: nowIso,
+            lastAuthErrorCode: null,
+          };
+          syncMetaRef.current = enabledMeta;
+          setSyncMeta(enabledMeta);
+          saveAccountSyncMeta(profile.sub, enabledMeta);
+          setSyncStatus('connecting_drive');
+          if (!enabledMeta.migrationCompleted) {
+            const plan = await cloudSyncService.inspectMigrationPlan(
+              profile.sub,
+              acctProgress
+            );
+            if (plan.scenario === 'both_empty') {
+              const res = await cloudSyncService.executeMigrationDecision(
+                profile.sub,
+                plan,
+                'upload_local'
+              );
+              if (res.progress) {
+                progressRef.current = res.progress;
+                setProgress(res.progress);
+              }
+              syncMetaRef.current = res.meta;
+              setSyncMeta(res.meta);
+              setSyncStatus(res.status);
+            } else {
+              setMigrationPlan(plan);
+              setSyncStatus('pending');
+            }
+          } else {
+            await runCloudSync({ reason: 'sign_in_restore' });
+          }
+        } else {
+          setDriveConsentErrorVi(null);
+          setDriveConsentOpen(true);
+        }
+      } else if (signInRes.driveAuthorized) {
+        await runCloudSync({ reason: 'sign_in_restore' });
       } else {
+        setSyncStatus('reauth_required');
         setSyncFeedbackVi(
-          'Đã đăng nhập Google. Bấm "Cấp lại quyền Google Drive" khi bạn muốn đồng bộ dữ liệu đám mây trong phiên này.'
+          'Đã đăng nhập Google. Bấm "Kết nối lại Google Drive" để tiếp tục đồng bộ dữ liệu đám mây.'
         );
       }
     } catch (err) {
@@ -725,23 +970,43 @@ export default function App() {
     setDriveConsentErrorVi(null);
     setMigrationErrorVi(null);
     setSyncFeedbackVi(null);
+    setSyncStatus('connecting_drive');
 
     try {
-      await authorizeGoogleDriveAppData(account, {
-        forceConsent: fromPreConsentModal,
+      const currentMetaBeforeAuth = loadAccountSyncMeta(account.sub);
+      const authResult = await authorizeGoogleDriveAppData(account, {
+        isReconnect: currentMetaBeforeAuth.driveEnabled,
+        forceConsent: false,
       });
 
+      backendModeRef.current = authResult.backendMode;
+      setBackendMode(authResult.backendMode);
+      setSessionTrust(authResult.sessionTrust);
+      setDriveRevoked(false);
       setDriveConsentOpen(false);
-      const currentMeta = loadAccountSyncMeta(account.sub);
 
-      if (!currentMeta.migrationCompleted) {
-        setSyncStatus('syncing');
+      // CRITICAL FIX: Persist `driveEnabled: true` IMMEDIATELY after Drive OAuth consent succeeds
+      // so F5 / reload NEVER resets the user back to "Bật đồng bộ"!
+      const nowIso = new Date().toISOString();
+      const persistedEnabledMeta: AccountSyncMeta = {
+        ...currentMetaBeforeAuth,
+        driveEnabled: true,
+        driveAuthorizedAt: nowIso,
+        lastAuthErrorCode: null,
+      };
+      syncMetaRef.current = persistedEnabledMeta;
+      setSyncMeta(persistedEnabledMeta);
+      saveAccountSyncMeta(account.sub, persistedEnabledMeta);
+
+      if (!persistedEnabledMeta.migrationCompleted) {
+        setSyncStatus('connecting_drive');
         const plan = await cloudSyncService.inspectMigrationPlan(
           account.sub,
           progressRef.current
         );
 
         if (plan.scenario === 'both_empty') {
+          setSyncStatus('syncing');
           const res = await cloudSyncService.executeMigrationDecision(
             account.sub,
             plan,
@@ -756,18 +1021,29 @@ export default function App() {
           setSyncStatus(res.status);
           refreshRecoverySnapshots(account.sub);
           setSyncFeedbackVi('Đã bật đồng bộ Google Drive thành công.');
+        } else if (plan.scenario === 'restore_cloud_to_empty_local') {
+          setSyncStatus('syncing');
+          const res = await cloudSyncService.executeMigrationDecision(
+            account.sub,
+            plan,
+            'use_cloud'
+          );
+          if (res.progress) {
+            progressRef.current = res.progress;
+            setProgress(res.progress);
+          }
+          syncMetaRef.current = res.meta;
+          setSyncMeta(res.meta);
+          setSyncStatus(res.status);
+          refreshRecoverySnapshots(account.sub);
+          setSyncFeedbackVi(
+            'Đã kết nối Google Drive và khôi phục tiến độ học từ đám mây.'
+          );
         } else {
           setMigrationPlan(plan);
           setSyncStatus('pending');
         }
       } else {
-        const enabledMeta: AccountSyncMeta = {
-          ...currentMeta,
-          driveEnabled: true,
-        };
-        syncMetaRef.current = enabledMeta;
-        setSyncMeta(enabledMeta);
-        saveAccountSyncMeta(account.sub, enabledMeta);
         await runCloudSync({ reason: 'drive_reauth' });
       }
     } catch (err) {
@@ -778,6 +1054,7 @@ export default function App() {
 
       if (fromPreConsentModal) {
         setDriveConsentErrorVi(msg);
+        setSyncStatus(deriveSyncStatus(account, syncMetaRef.current));
       } else {
         setSyncFeedbackVi(msg);
         setSyncStatus(deriveSyncStatus(account, syncMetaRef.current));
@@ -810,6 +1087,7 @@ export default function App() {
   const handleDeferDriveConsent = () => {
     setDriveConsentOpen(false);
     setDriveConsentErrorVi(null);
+    setSyncStatus('disabled');
     setSyncFeedbackVi(
       'Bạn đã chọn bật đồng bộ Google Drive sau. Tiến độ vẫn được lưu cục bộ trên thiết bị này.'
     );
@@ -849,7 +1127,12 @@ export default function App() {
           ? err.messageVi
           : 'Không thể hoàn tất đồng bộ dữ liệu. Dữ liệu cục bộ của bạn vẫn an toàn.';
       setMigrationErrorVi(msg);
-      setSyncStatus('error');
+      setSyncStatus(
+        err instanceof CloudSyncError &&
+          (err.code === 'TOKEN_EXPIRED' || err.code === 'PERMISSION_DENIED')
+          ? 'reauth_required'
+          : 'error'
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -860,7 +1143,7 @@ export default function App() {
     setMigrationErrorVi(null);
     setSyncStatus(deriveSyncStatus(activeAccountRef.current, syncMetaRef.current));
     setSyncFeedbackVi(
-      'Đã hủy bước di trú ban đầu. Bạn có thể bấm "Bật đồng bộ Google Drive" bất cứ lúc nào.'
+      'Đã tạm hoãn bước gộp dữ liệu ban đầu. Dữ liệu cục bộ của bạn vẫn an toàn.'
     );
   };
 
@@ -875,7 +1158,10 @@ export default function App() {
       setDriveConsentOpen(true);
       return;
     }
-    if (!hasInMemoryDriveToken(account.sub)) {
+    if (
+      !hasInMemoryDriveToken(account.sub) &&
+      backendModeRef.current !== 'server_session'
+    ) {
       void authorizeDriveAndProceed(account, false);
       return;
     }
@@ -887,27 +1173,29 @@ export default function App() {
     const account = activeAccountRef.current;
     if (!account) return;
     cancelPendingDebouncedSync();
-    clearInMemoryDriveToken({ revokeRemote: true });
+    void disconnectGoogleDriveSession();
 
     const nextMeta: AccountSyncMeta = {
       ...syncMetaRef.current,
       driveEnabled: false,
       dirty: false,
       pendingReason: null,
+      lastAuthErrorCode: null,
     };
     syncMetaRef.current = nextMeta;
     setSyncMeta(nextMeta);
     saveAccountSyncMeta(account.sub, nextMeta);
-    setSyncStatus('disconnected');
+    setDriveRevoked(false);
+    setSyncStatus('disabled');
     setSyncFeedbackVi(
-      'Đã ngắt kết nối Google Drive. Tiến độ học tập cục bộ trên thiết bị này vẫn được giữ nguyên.'
+      'Đã tắt đồng bộ Google Drive. Tiến độ học tập cục bộ trên thiết bị này vẫn được giữ nguyên.'
     );
   };
 
   const handleSignOut = () => {
     audioService.stop();
     cancelPendingDebouncedSync();
-    signOutGoogleSession();
+    void signOutGoogleSession();
 
     const guestProgress = loadProgressForNamespace(null);
     const defaultMeta = createDefaultAccountSyncMeta();
@@ -917,9 +1205,11 @@ export default function App() {
     syncMetaRef.current = defaultMeta;
 
     setActiveAccount(null);
+    setSessionTrust('none');
+    setDriveRevoked(false);
     setProgress(guestProgress);
     setSyncMeta(defaultMeta);
-    setSyncStatus('disconnected');
+    setSyncStatus('disabled');
     setSyncFeedbackVi(null);
     setDriveConsentOpen(false);
     setMigrationPlan(null);
@@ -934,8 +1224,14 @@ export default function App() {
     setAuthBusy(true);
     setSyncFeedbackVi(null);
     try {
-      if (!hasInMemoryDriveToken(account.sub)) {
-        await authorizeGoogleDriveAppData(account, { forceConsent: false });
+      if (
+        !hasInMemoryDriveToken(account.sub) &&
+        backendModeRef.current !== 'server_session'
+      ) {
+        await authorizeGoogleDriveAppData(account, {
+          isReconnect: true,
+          forceConsent: false,
+        });
       }
       cancelPendingDebouncedSync();
       const res = await cloudSyncService.deleteAllCloudProgress(account.sub);
@@ -943,7 +1239,8 @@ export default function App() {
 
       syncMetaRef.current = res.meta;
       setSyncMeta(res.meta);
-      setSyncStatus('disconnected');
+      setDriveRevoked(false);
+      setSyncStatus('disabled');
       setSyncFeedbackVi(
         res.deletedCount > 0
           ? 'Đã xóa dữ liệu tiến độ trên Google Drive và tắt đồng bộ. Dữ liệu học tập cục bộ của bạn vẫn được giữ nguyên.'
@@ -1137,6 +1434,7 @@ export default function App() {
             syncStatus={syncStatus}
             lastSyncedAt={syncMeta.lastSyncedAt}
             driveEnabled={syncMeta.driveEnabled}
+            sessionTrust={sessionTrust}
             onOpenLogin={handleOpenLoginModal}
             onEnableOrReauthDrive={handleEnableOrReauthDrive}
             onSyncNow={handleSyncNow}
@@ -1445,6 +1743,9 @@ export default function App() {
                   onResetProgress={handleResetProgress}
                   onOpenLegalPage={handleOpenLegalPage}
                   activeAccount={activeAccount}
+                  sessionTrust={sessionTrust}
+                  backendMode={backendMode}
+                  driveRevoked={driveRevoked}
                   syncMeta={syncMeta}
                   syncStatus={syncStatus}
                   syncFeedbackVi={syncFeedbackVi}
