@@ -14,7 +14,7 @@ import {
   PINYIN_FOUNDATION_LESSONS,
   PINYIN_MASTERY_EXERCISES,
 } from './pinyinLessonsData';
-import { HSK1_VOCABULARY } from './vocabData';
+import { ALL_VOCABULARY, HSK1_VOCABULARY } from './vocabData';
 
 export const CURRICULUM_LEVELS: Level[] = [
   {
@@ -160,7 +160,7 @@ export function validateCurriculumIntegrity(): {
 
   CURRICULUM_LEVELS.forEach((l) => registerId(l.id, 'Level'));
   CURRICULUM_LESSONS.forEach((l) => registerId(l.id, 'Lesson'));
-  HSK1_VOCABULARY.forEach((v) => registerId(v.id, 'Vocabulary'));
+  ALL_VOCABULARY.forEach((v) => registerId(v.id, 'Vocabulary'));
   PINYIN_ITEMS.forEach((p) => registerId(p.id, 'PinyinItem'));
   ALL_EXERCISES.forEach((e) => registerId(e.id, 'Exercise'));
   DIALOGUES.forEach((d) => registerId(d.id, 'Dialogue'));

@@ -7,7 +7,7 @@ import {
   VocabExample,
   VocabularyItem,
 } from '../types/curriculum';
-import { HSK1_VOCABULARY } from '../data/vocabData';
+import { ALL_VOCABULARY } from '../data/vocabData';
 
 export interface LexiconEntry {
   hanzi: string;
@@ -267,8 +267,8 @@ export const CURRICULUM_LEXICON: Record<string, LexiconEntry> = {
   没看见: { hanzi: '没看见', pinyin: 'méi kànjiàn', meaningVi: 'Chưa / không nhìn thấy' },
 };
 
-// Seed vocabulary items automatically into CURRICULUM_LEXICON
-for (const item of HSK1_VOCABULARY) {
+// Seed all vocabulary items (HSK 1 + Supplementary + Essential Chinese) automatically into CURRICULUM_LEXICON
+for (const item of ALL_VOCABULARY) {
   if (!CURRICULUM_LEXICON[item.hanzi]) {
     CURRICULUM_LEXICON[item.hanzi] = {
       hanzi: item.hanzi,
@@ -300,7 +300,7 @@ export function getVocabPronunciationTarget(
     spokenPinyin: vocab.spokenPinyin,
     hanzi: vocab.hanzi,
     meaningVi: vocab.meaningVi,
-    audioType: 'word',
+    audioType: vocab.hanzi.length > 3 ? 'phrase' : 'word',
     audioAsset: vocab.audioAsset,
   };
 }

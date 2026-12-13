@@ -227,6 +227,10 @@ export default function App() {
       : null
   );
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const [vocabScopeRequest, setVocabScopeRequest] = useState<{
+    scope: 'all' | 'official' | 'essential' | 'supplementary';
+    nonce: number;
+  }>({ scope: 'all', nonce: 0 });
   const [mobileMoreMenuOpen, setMobileMoreMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(() =>
@@ -704,6 +708,21 @@ export default function App() {
     setMobileMoreMenuOpen(false);
   };
 
+  const handleExploreEssentialChinese = () => {
+    audioService.stop();
+    if (activeLegalPage !== null) {
+      setActiveLegalPage(null);
+      safeUpdateBrowserPath('/');
+    }
+    setVocabScopeRequest((prev) => ({
+      scope: 'essential',
+      nonce: prev.nonce + 1,
+    }));
+    setActiveTab('vocabulary');
+    setMobileMoreMenuOpen(false);
+    setSelectedLessonId(null);
+  };
+
   const handleCompleteLesson = (lessonId: string, vocabIds: string[]) => {
     commitProgressMutation(
       (prev) =>
@@ -770,6 +789,15 @@ export default function App() {
         },
       };
     }, 'review_queue_add');
+  };
+
+  const handleMarkVocabLearned = (vocabId: string) => {
+    commitProgressMutation(
+      (prev) =>
+        recordItemReview(prev, vocabId, 'vocab', 'good', getLocalCalendarDate())
+          .updated,
+      'vocab_mark_learned'
+    );
   };
 
   const handleSeedStarterReviewSet = (vocabIds: string[]) => {
@@ -1670,6 +1698,7 @@ export default function App() {
                   progress={progress}
                   onNavigate={handleNavigate}
                   onOpenLesson={handleOpenLesson}
+                  onExploreEssentialChinese={handleExploreEssentialChinese}
                 />
               )}
 
@@ -1692,8 +1721,11 @@ export default function App() {
               {activeTab === 'vocabulary' && (
                 <VocabularyView
                   progress={progress}
+                  initialScopeFilter={vocabScopeRequest.scope}
+                  scopeRequestNonce={vocabScopeRequest.nonce}
                   onToggleFavorite={handleToggleFavoriteVocab}
                   onAddToReviewQueue={handleAddVocabToReviewQueue}
+                  onMarkAsLearned={handleMarkVocabLearned}
                 />
               )}
 

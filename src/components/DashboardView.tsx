@@ -15,15 +15,20 @@ import {
   Lock,
   Grid,
   ClipboardCheck,
+  MessageCircle,
 } from 'lucide-react';
 import {
   CURRICULUM_LESSONS,
   CURRICULUM_LEVELS,
 } from '../data/curriculumData';
 import {
+  ESSENTIAL_CHINESE_NEW_ENTRIES,
+  ESSENTIAL_CHINESE_VOCABULARY,
+  ESSENTIAL_CHINESE_VOCAB_ID_SET,
   OFFICIAL_HSK1_VOCAB_ID_SET,
   OFFICIAL_HSK1_VOCABULARY,
   SUPPLEMENTARY_HSK1_VOCABULARY,
+  SUPPLEMENTARY_HSK1_VOCAB_ID_SET,
 } from '../data/vocabData';
 import { HSK1_PRACTICE_ASSESSMENTS } from '../data/assessmentsData';
 import {
@@ -32,7 +37,7 @@ import {
 } from '../types/curriculum';
 import {
   calculateStreakDays,
-  countVocabProgressBySet,
+  countVocabProgressByCategory,
   getLocalCalendarDate,
   isReviewDue,
 } from '../utils/srsScheduler';
@@ -47,12 +52,14 @@ interface DashboardViewProps {
   progress: UserProgress;
   onNavigate: (tab: NavigationTab) => void;
   onOpenLesson: (lessonId: string) => void;
+  onExploreEssentialChinese: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   progress,
   onNavigate,
   onOpenLesson,
+  onExploreEssentialChinese,
 }) => {
   const todayIso = getLocalCalendarDate();
   const todayXp = progress.xpByDate[todayIso] || 0;
@@ -81,9 +88,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     officialLearnedCount,
     officialMasteredCount,
     supplementaryLearnedCount,
-  } = countVocabProgressBySet(
+    essentialLearnedCount,
+    essentialMasteredCount,
+  } = countVocabProgressByCategory(
     progress.reviewStates,
-    OFFICIAL_HSK1_VOCAB_ID_SET
+    OFFICIAL_HSK1_VOCAB_ID_SET,
+    SUPPLEMENTARY_HSK1_VOCAB_ID_SET,
+    ESSENTIAL_CHINESE_VOCAB_ID_SET
+  );
+  const essentialProgressPercent = Math.round(
+    (essentialLearnedCount / Math.max(1, ESSENTIAL_CHINESE_VOCABULARY.length)) *
+      100
   );
 
   // Determine the current or next lesson
@@ -614,7 +629,67 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* G. Optional Learning Tools */}
+      {/* G. Essential Chinese Everyday Expansion (Optional Supplementary Section) */}
+      <section
+        aria-label="Tiếng Trung giao tiếp thiết yếu"
+        className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-white dark:bg-[#131F2E] p-6 space-y-4 shadow-2xs"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-[#059669]/12 text-[#059669] dark:text-emerald-400 flex items-center justify-center font-hanzi text-2xl font-bold shrink-0">
+              聊
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#059669] dark:text-emerald-400">
+                Beyond HSK — Learn Chinese for Real Life · Phần mở rộng tùy chọn
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-slate-100">
+                Tiếng Trung giao tiếp thiết yếu
+              </h3>
+              <p className="text-sm text-stone-600 dark:text-slate-300 leading-relaxed">
+                Học thêm những từ và cụm từ thường gặp trong cuộc sống hằng ngày, bên cạnh giáo trình HSK ({ESSENTIAL_CHINESE_NEW_ENTRIES.length} mục mới + 8 câu nền tảng qua 7 chủ đề đời thực).
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExploreEssentialChinese}
+            className="self-start sm:self-auto inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Khám phá ngay</span>
+            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="pt-3 border-t border-stone-100 dark:border-slate-800/80 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-slate-300">
+            <span>
+              Tiến độ Giao tiếp thiết yếu (tách biệt với mốc 150 từ HSK 1 chính thức)
+            </span>
+            <span className="font-semibold text-stone-900 dark:text-slate-100 tabular-nums">
+              Đã học {essentialLearnedCount} / {ESSENTIAL_CHINESE_VOCABULARY.length} mục ({essentialProgressPercent}%)
+              {essentialMasteredCount > 0 ? ` · Thành thạo: ${essentialMasteredCount}` : ''}
+            </span>
+          </div>
+          <div
+            className="w-full h-2 bg-stone-100 dark:bg-slate-800 rounded-full overflow-hidden"
+            role="progressbar"
+            aria-label="Tiến độ Tiếng Trung giao tiếp thiết yếu"
+            aria-valuenow={essentialProgressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-full bg-[#059669] transition-transform duration-200 origin-left"
+              style={{ transform: `scaleX(${essentialProgressPercent / 100})` }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* H. Optional Learning Tools */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-2xs">
         <div className="flex items-start gap-4">
           <div className="w-12 h-12 rounded-xl bg-stone-100 dark:bg-slate-800 text-stone-800 dark:text-slate-200 flex items-center justify-center font-hanzi text-2xl font-bold shrink-0">

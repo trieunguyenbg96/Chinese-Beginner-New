@@ -4,6 +4,40 @@ Tất cả các thay đổi quan trọng của dự án **Chinese Beginner** đ�
 
 ---
 
+## [1.1.0-beta] — Essential Chinese Expansion: 100+ Everyday Words & Phrases
+
+> **Tagline:** *Beyond HSK — Learn Chinese for Real Life*
+
+### Mở rộng nội dung Tiếng Trung giao tiếp thiết yếu
+- **Bổ sung 105 từ & cụm từ giao tiếp đời thực hoàn toàn mới (`voc-ess-001` → `voc-ess-105`), không trùng lặp:**
+  - Tổ chức khoa học theo **7 chủ đề thực tế**:
+    1. **Chào hỏi & Tạm biệt** (15 mục mới + 3 câu nền tảng liên kết từ HSK 1)
+    2. **Giao tiếp hằng ngày** (20 mục mới + 3 câu nền tảng liên kết từ HSK 1)
+    3. **Thời gian & Sinh hoạt** (15 mục mới + 1 từ liên kết từ HSK 1)
+    4. **Ăn uống & Nhà hàng** (15 mục mới)
+    5. **Mua sắm & Giá cả** (15 mục mới)
+    6. **Di chuyển & Hỏi đường** (12 mục mới)
+    7. **Cảm xúc & Quan tâm** (13 mục mới + 1 từ liên kết từ HSK 1)
+  - Tái sử dụng **8 ID HSK 1 sẵn có** (`你好`, `谢谢`, `不客气`, `对不起`, `没关系`, `再见`, `高兴`, `睡觉`) thông qua ánh xạ liên kết mà không nhân bản dữ liệu.
+  - 100% mục mới gồm chữ Hán giản thể, Pinyin chuẩn Unicode NFC, ghi chú biến điệu thực tế (`spokenPinyin`), nghĩa tiếng Việt tự nhiên, từ loại, ghi chú cấu tạo từ/ngữ cảnh và **2 câu ví dụ thực tế mỗi mục** (tổng 210 câu ví dụ mới).
+- **Bảo toàn tuyệt đối giáo trình HSK 1 hiện hữu:**
+  - Giữ nguyên **150 từ HSK 1 chính thức** + **3 từ bổ trợ**, giữ nguyên toàn bộ ID di sản `voc-hsk1-01` → `voc-hsk1-153`.
+  - Tách biệt hoàn toàn tiến độ **HSK 1 chính thức (trên mẫu số 150)** khỏi **Giao tiếp thiết yếu (trên mẫu số 113)** bằng `countVocabProgressByCategory`.
+
+### Nâng cấp giao diện, Tìm kiếm, Phát âm & Đồng bộ
+- **Trang Từ vựng (`VocabularyView`):**
+  - Bổ sung thanh bộ lọc phân loại rõ ràng: **Tất cả (258)**, **HSK 1 chính thức (150)**, **Giao tiếp thiết yếu (113)**, **Bổ trợ HSK 1 (3)** cùng **7 nút lọc chủ đề Giao tiếp thiết yếu**.
+  - Nâng cấp tìm kiếm thông minh hỗ trợ **chữ Hán**, **Pinyin có dấu**, **Pinyin không dấu** (bỏ qua khoảng trắng & dấu tách âm), **tiếng Việt có dấu** và **tiếng Việt không dấu** (ví dụ: `wanan`, `chuc ngu ngon`, `nha ve sinh`, `re hon mot chut`).
+  - Tích hợp **Hanzi–Pinyin Bidirectional Highlighting (`InteractiveHanziPinyin`)** cho cả tiêu đề từ/cụm từ và toàn bộ câu ví dụ, kèm phát âm chuẩn + chậm (`showSlowOption`), nút **Đánh dấu đã học** và **Thêm vào SRS**.
+- **Trang chủ (`DashboardView`):**
+  - Bổ sung thẻ tùy chọn gọn gàng **Tiếng Trung giao tiếp thiết yếu** hiển thị tiến độ học riêng biệt và nút **Khám phá ngay** mở trực tiếp bộ lọc Giao tiếp thiết yếu.
+- **Ôn tập SRS (`ReviewView`) & Tương thích dữ liệu:**
+  - Cho phép từ/cụm từ Giao tiếp thiết yếu tham gia đầy đủ hàng đợi SRS Flashcards, Yêu thích và đồng bộ Google Drive `appDataFolder` mà không cần thay đổi schema lưu trữ hay cấu hình OAuth.
+  - Không tự động thêm 105 mục mới vào hàng đợi SRS của người dùng cũ; bấm nghe âm thanh không tự cộng XP.
+- **Kiểm thử tự động:** Bổ sung `scripts/verifyEssentialChinese.ts` kiểm chứng 100% toàn vẹn dữ liệu, 0 trùng lặp, 100% căn chỉnh Hán tự – Pinyin, tìm kiếm không dấu, tách biệt tiến độ và vòng khép kín Cloud Sync.
+
+---
+
 ## [1.0.0-beta] — Phase 02: HSK 1 Complete Curriculum & Public Beta Preparation
 
 ### Giáo trình & Nội dung học tập (Curriculum Expansion)

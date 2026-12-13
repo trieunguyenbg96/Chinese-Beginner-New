@@ -1,5 +1,30 @@
 export type LevelId = 'pinyin-0' | 'hsk-1' | 'hsk-2' | 'hsk-3';
 
+export type VocabularyLevelTag = LevelId | 'essential';
+
+export type VocabularyCategoryGroup =
+  | 'hsk1_official'
+  | 'supplementary'
+  | 'essential_chinese';
+
+export type EssentialCategoryId =
+  | 'greetings_farewells'
+  | 'daily_communication'
+  | 'time_routine'
+  | 'dining_restaurant'
+  | 'shopping_prices'
+  | 'directions_transport'
+  | 'emotions_care';
+
+export interface EssentialChineseCategory {
+  id: EssentialCategoryId;
+  order: number;
+  titleVi: string;
+  shortTitleVi: string;
+  hanziBadge: string;
+  descriptionVi: string;
+}
+
 export type NavigationTab =
   | 'dashboard'
   | 'curriculum'
@@ -113,8 +138,10 @@ export interface Lesson {
 export interface VocabExample {
   hanzi: string;
   pinyin: string;
+  spokenPinyin?: string;
   meaningVi: string;
   segments?: PronunciationTarget[];
+  alignedTokens?: AlignedSpeechToken[];
 }
 
 export interface WordFormationPart {
@@ -131,7 +158,7 @@ export interface WordFormationNote {
 
 export interface VocabularyItem {
   id: string;
-  level: LevelId;
+  level: VocabularyLevelTag;
   topic: string;
   hanzi: string;
   pinyin: string;
@@ -145,6 +172,10 @@ export interface VocabularyItem {
   audioAsset?: string;
   isOfficialHsk1?: boolean;
   lessonId?: string;
+  vocabularyCategory?: VocabularyCategoryGroup;
+  isEssentialChinese?: boolean;
+  essentialCategories?: EssentialCategoryId[];
+  alignedTokens?: AlignedSpeechToken[];
 }
 
 export interface PinyinItem {

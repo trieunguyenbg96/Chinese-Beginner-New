@@ -16,6 +16,7 @@ import {
 } from '../data/exercisesAndDialoguesData';
 import { HSK1_LESSON_DRILLS } from '../data/hsk1LessonsData';
 import {
+  ALL_VOCABULARY,
   HSK1_VOCABULARY,
   OFFICIAL_HSK1_VOCABULARY,
 } from '../data/vocabData';
@@ -222,7 +223,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
       .filter((st) => st.itemType === 'vocab' && isReviewDue(st, todayIso))
       .map((st) => st.itemId);
 
-    const items = HSK1_VOCABULARY.filter((v) => dueIds.includes(v.id));
+    const items = ALL_VOCABULARY.filter((v) => dueIds.includes(v.id));
     return [...items].sort((a, b) => {
       const orderA = sessionDeferredOrder[a.id] ?? 0;
       const orderB = sessionDeferredOrder[b.id] ?? 0;
@@ -236,7 +237,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   // Active quiz pool (favoring learned words if user chooses & has >= 4)
   const learnedPool = useMemo(() => {
     const ids = new Set(Object.keys(progress.reviewStates));
-    return HSK1_VOCABULARY.filter((v) => ids.has(v.id));
+    return ALL_VOCABULARY.filter((v) => ids.has(v.id));
   }, [progress.reviewStates]);
 
   const activeQuizPool =

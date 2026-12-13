@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Star,
@@ -7,28 +7,43 @@ import {
   ChevronRight,
   PlusCircle,
   Check,
+  CheckCircle2,
   Puzzle,
   Layers,
+  MessageCircle,
 } from 'lucide-react';
 import {
-  HSK1_VOCABULARY,
+  ALL_VOCABULARY,
+  ESSENTIAL_CHINESE_CATEGORIES,
+  ESSENTIAL_CHINESE_NEW_ENTRIES,
+  ESSENTIAL_CHINESE_VOCABULARY,
+  ESSENTIAL_CHINESE_VOCAB_ID_SET,
   OFFICIAL_HSK1_VOCABULARY,
   OFFICIAL_HSK1_VOCAB_ID_SET,
   SUPPLEMENTARY_HSK1_VOCABULARY,
+  SUPPLEMENTARY_HSK1_VOCAB_ID_SET,
 } from '../data/vocabData';
 import { HSK1_COMPLETE_LESSONS } from '../data/hsk1LessonsData';
 import { AudioTriggerButton } from './AudioTriggerButton';
+import { InteractiveHanziPinyin } from './InteractiveHanziPinyin';
 import { InteractivePinyin } from './InteractivePinyin';
 import { audioService } from '../services/audioService';
 import {
-  getVocabExampleTarget,
+  getVocabExampleAlignment,
+  getVocabHeadwordAlignment,
+} from '../utils/dialogueAlignment';
+import {
   getVocabPronunciationTarget,
   getWordFormationTargets,
 } from '../utils/pinyinTargetMapper';
-import { UserProgress, VocabularyItem } from '../types/curriculum';
+import {
+  EssentialCategoryId,
+  UserProgress,
+  VocabularyItem,
+} from '../types/curriculum';
 import { matchesSearchQuery } from '../utils/pinyinUtils';
 import {
-  countVocabProgressBySet,
+  countVocabProgressByCategory,
   getLocalCalendarDate,
   getVocabDetailedStatus,
   isReviewDue,
@@ -36,21 +51,37 @@ import {
 
 const VOCAB_PAGE_SIZE = 24;
 
+export type VocabularyScopeFilter =
+  | 'all'
+  | 'official'
+  | 'essential'
+  | 'supplementary';
+
 interface VocabularyViewProps {
   progress: UserProgress;
+  initialScopeFilter?: VocabularyScopeFilter;
+  scopeRequestNonce?: number;
   onToggleFavorite: (vocabId: string) => void;
   onAddToReviewQueue: (vocabId: string) => void;
+  onMarkAsLearned?: (vocabId: string) => void;
 }
 
 export const VocabularyView: React.FC<VocabularyViewProps> = ({
   progress,
+  initialScopeFilter = 'all',
+  scopeRequestNonce = 0,
   onToggleFavorite,
   onAddToReviewQueue,
+  onMarkAsLearned,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTopic, setSelectedTopic] = useState<string>('all');
   const [selectedLesson, setSelectedLesson] = useState<string>('all');
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'official' | 'supplementary'>('all');
+  const [scopeFilter, setScopeFilter] =
+    useState<VocabularyScopeFilter>(initialScopeFilter);
+  const [selectedEssentialCategory, setSelectedEssentialCategory] = useState<
+    EssentialCategoryId | 'all'
+  >('all');
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'unseen' | 'learning' | 'scheduled' | 'mastered' | 'favorites' | 'word_formation'
   >('all');
@@ -59,35 +90,94 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
   const [flashcardIndex, setFlashcardIndex] = useState(0);
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
+  // Sync external navigation requests (e.g., Dashboard -> "Khám phá ngay" Essential Chinese)
+  useEffect(() => {
+    if (scopeRequestNonce > 0) {
+      setScopeFilter(initialScopeFilter);
+      setSelectedEssentialCategory('all');
+      setSelectedTopic('all');
+      setSelectedLesson('all');
+      setCurrentPage(0);
+      setFlashcardIndex(0);
+      setIsCardFlipped(false);
+    }
+  }, [initialScopeFilter, scopeRequestNonce]);
+
   const todayIso = getLocalCalendarDate();
   const {
     officialLearnedCount,
     officialMasteredCount,
     supplementaryLearnedCount,
-  } = countVocabProgressBySet(
+    essentialLearnedCount,
+    essentialMasteredCount,
+  } = countVocabProgressByCategory(
     progress.reviewStates,
-    OFFICIAL_HSK1_VOCAB_ID_SET
+    OFFICIAL_HSK1_VOCAB_ID_SET,
+    SUPPLEMENTARY_HSK1_VOCAB_ID_SET,
+    ESSENTIAL_CHINESE_VOCAB_ID_SET
   );
+
+  const essentialCategoryCounts = useMemo(() => {
+    const counts = {} as Record<EssentialCategoryId, number>;
+    for (const cat of ESSENTIAL_CHINESE_CATEGORIES) {
+      counts[cat.id] = ESSENTIAL_CHINESE_VOCABULARY.filter((item) =>
+        item.essentialCategories?.includes(cat.id)
+      ).length;
+    }
+    return counts;
+  }, []);
+
+  const activeScopePool = useMemo(() => {
+    if (scopeFilter === 'official') return OFFICIAL_HSK1_VOCABULARY;
+    if (scopeFilter === 'essential') return ESSENTIAL_CHINESE_VOCABULARY;
+    if (scopeFilter === 'supplementary') return SUPPLEMENTARY_HSK1_VOCABULARY;
+    return ALL_VOCABULARY;
+  }, [scopeFilter]);
 
   const topics = useMemo(() => {
     const set = new Set<string>();
-    HSK1_VOCABULARY.forEach((v) => set.add(v.topic));
+    activeScopePool.forEach((v) => set.add(v.topic));
     return Array.from(set);
-  }, []);
+  }, [activeScopePool]);
 
   const filteredVocab = useMemo(() => {
-    return HSK1_VOCABULARY.filter((item) => {
+    return ALL_VOCABULARY.filter((item) => {
       if (!matchesSearchQuery(searchQuery, item)) return false;
+
+      if (scopeFilter === 'official' && item.isOfficialHsk1 !== true) {
+        return false;
+      }
+      if (scopeFilter === 'essential' && !item.isEssentialChinese) {
+        return false;
+      }
+      if (
+        scopeFilter === 'supplementary' &&
+        !SUPPLEMENTARY_HSK1_VOCAB_ID_SET.has(item.id)
+      ) {
+        return false;
+      }
+
+      if (
+        scopeFilter === 'essential' &&
+        selectedEssentialCategory !== 'all' &&
+        !item.essentialCategories?.includes(selectedEssentialCategory)
+      ) {
+        return false;
+      }
+
       if (selectedTopic !== 'all' && item.topic !== selectedTopic) return false;
-      if (selectedLesson !== 'all' && item.lessonId !== selectedLesson) return false;
-      if (scopeFilter === 'official' && item.isOfficialHsk1 === false) return false;
-      if (scopeFilter === 'supplementary' && item.isOfficialHsk1 !== false) return false;
+      if (selectedLesson !== 'all' && item.lessonId !== selectedLesson) {
+        return false;
+      }
 
       const detailedStatus = getVocabDetailedStatus(
         progress.reviewStates[item.id],
         todayIso
       );
-      if (statusFilter === 'favorites' && !progress.favoriteVocabIds.includes(item.id)) {
+      if (
+        statusFilter === 'favorites' &&
+        !progress.favoriteVocabIds.includes(item.id)
+      ) {
         return false;
       }
       if (statusFilter === 'unseen' && detailedStatus !== 'unseen') return false;
@@ -102,6 +192,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
     selectedTopic,
     selectedLesson,
     scopeFilter,
+    selectedEssentialCategory,
     statusFilter,
     progress.reviewStates,
     progress.favoriteVocabIds,
@@ -116,7 +207,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
   }, [filteredVocab, safePage]);
 
   const wordFormationItems = useMemo(
-    () => HSK1_VOCABULARY.filter((v) => Boolean(v.wordFormation)),
+    () => ALL_VOCABULARY.filter((v) => Boolean(v.wordFormation)),
     []
   );
 
@@ -155,16 +246,56 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
     }
   };
 
+  const handleScopeChange = (nextScope: VocabularyScopeFilter) => {
+    setScopeFilter(nextScope);
+    setSelectedEssentialCategory('all');
+    setSelectedTopic('all');
+    if (nextScope === 'essential' || nextScope === 'supplementary') {
+      setSelectedLesson('all');
+    }
+    setCurrentPage(0);
+    setFlashcardIndex(0);
+    setIsCardFlipped(false);
+  };
+
+  const getClassificationLabel = (item: VocabularyItem): {
+    text: string;
+    className: string;
+  } => {
+    if (item.isEssentialChinese && item.isOfficialHsk1 === true) {
+      return {
+        text: 'HSK 1 Chính thức · Giao tiếp thiết yếu',
+        className: 'text-[#059669] dark:text-emerald-400 font-semibold',
+      };
+    }
+    if (item.vocabularyCategory === 'essential_chinese') {
+      return {
+        text: 'Giao tiếp thiết yếu',
+        className: 'text-teal-700 dark:text-teal-400 font-semibold',
+      };
+    }
+    if (item.isOfficialHsk1 === false) {
+      return {
+        text: 'Bổ trợ HSK 1',
+        className: 'text-amber-700 dark:text-amber-400 font-semibold',
+      };
+    }
+    return {
+      text: 'HSK 1 Chính thức',
+      className: 'text-stone-600 dark:text-slate-300 font-medium',
+    };
+  };
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {/* Header & Mode Switch */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-[28px] sm:text-[32px] font-bold text-stone-900 dark:text-slate-100 leading-tight">
-            Từ vựng HSK 1 & Cách ghép từ ({HSK1_VOCABULARY.length} từ)
+            Từ vựng HSK 1 &amp; Giao tiếp thiết yếu ({ALL_VOCABULARY.length} mục)
           </h1>
           <p className="text-[15px] sm:text-base text-stone-600 dark:text-slate-300">
-            Tra cứu nhanh bằng chữ Hán, Pinyin có dấu (nǐ hǎo), Pinyin không dấu (ni hao) hoặc nghĩa tiếng Việt. Bấm vào bất kỳ Pinyin hoặc hình vị ghép từ nào để nghe phát âm.
+            Tra cứu nhanh bằng chữ Hán, Pinyin có/không dấu (wanan, haojiu) hoặc tiếng Việt có/không dấu (chuc ngu ngon). Bấm vào chữ Hán hoặc Pinyin để tô sáng đối chiếu và nghe phát âm.
           </p>
         </div>
 
@@ -201,11 +332,140 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
         </div>
       </div>
 
-      {/* Search and Filters Bar */}
+      {/* Scope Tabs + Search and Filters Bar */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-5 space-y-4 shadow-2xs">
+        {/* Primary Scope Tabs */}
+        <div
+          role="tablist"
+          aria-label="Phân loại bộ từ vựng"
+          className="flex flex-wrap items-center gap-2 border-b border-stone-200/80 dark:border-slate-800 pb-3.5"
+        >
+          {(
+            [
+              {
+                id: 'all' as const,
+                label: 'Tất cả',
+                count: ALL_VOCABULARY.length,
+              },
+              {
+                id: 'official' as const,
+                label: 'HSK 1 chính thức',
+                count: OFFICIAL_HSK1_VOCABULARY.length,
+              },
+              {
+                id: 'essential' as const,
+                label: 'Giao tiếp thiết yếu',
+                count: ESSENTIAL_CHINESE_VOCABULARY.length,
+              },
+              {
+                id: 'supplementary' as const,
+                label: 'Bổ trợ HSK 1',
+                count: SUPPLEMENTARY_HSK1_VOCABULARY.length,
+              },
+            ]
+          ).map((tab) => {
+            const active = scopeFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleScopeChange(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold border transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#059669] text-white border-[#059669] shadow-2xs'
+                    : 'bg-[#F8F7F2] dark:bg-slate-900 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-[#059669] hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                {tab.id === 'essential' && (
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{tab.label}</span>
+                <span
+                  className={`tabular-nums text-[11px] font-bold ${
+                    active
+                      ? 'text-emerald-100'
+                      : 'text-stone-500 dark:text-slate-400'
+                  }`}
+                >
+                  ({tab.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Essential Chinese Contextual Header & 7-Topic Filter Strip */}
+        {scopeFilter === 'essential' && (
+          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-slate-100">
+                  Tiếng Trung giao tiếp thiết yếu{' '}
+                  <span className="font-medium text-xs sm:text-sm text-[#059669] dark:text-emerald-400">
+                    · Beyond HSK — Learn Chinese for Real Life
+                  </span>
+                </div>
+                <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
+                  Gồm {ESSENTIAL_CHINESE_NEW_ENTRIES.length} từ &amp; cụm từ mới không trùng lặp cộng thêm 8 câu nền tảng liên kết từ HSK 1 (tổng {ESSENTIAL_CHINESE_VOCABULARY.length} mục). Học độc lập, không ảnh hưởng mốc 150 từ HSK 1 chính thức.
+                </p>
+              </div>
+              <div className="text-xs font-semibold text-stone-700 dark:text-slate-200 shrink-0 tabular-nums">
+                Đã học: {essentialLearnedCount}/{ESSENTIAL_CHINESE_VOCABULARY.length} · Thành thạo:{' '}
+                <span className="text-[#059669] dark:text-emerald-400">
+                  {essentialMasteredCount}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2" aria-label="7 chủ đề Tiếng Trung giao tiếp thiết yếu">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedEssentialCategory('all');
+                  setSelectedTopic('all');
+                  setCurrentPage(0);
+                  setFlashcardIndex(0);
+                }}
+                className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold border transition-colors ${
+                  selectedEssentialCategory === 'all'
+                    ? 'bg-stone-900 dark:bg-emerald-600 text-white border-stone-900 dark:border-emerald-600'
+                    : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-[#059669]'
+                }`}
+              >
+                Tất cả 7 chủ đề ({ESSENTIAL_CHINESE_VOCABULARY.length})
+              </button>
+              {ESSENTIAL_CHINESE_CATEGORIES.map((cat) => {
+                const isSelected = selectedEssentialCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedEssentialCategory(cat.id);
+                      setSelectedTopic('all');
+                      setCurrentPage(0);
+                      setFlashcardIndex(0);
+                    }}
+                    title={cat.descriptionVi}
+                    className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold border transition-colors ${
+                      isSelected
+                        ? 'bg-[#059669] text-white border-[#059669]'
+                        : 'bg-white dark:bg-slate-900 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-[#059669]'
+                    }`}
+                  >
+                    {cat.titleVi} ({essentialCategoryCounts[cat.id]})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           {/* Search Input */}
-          <div className="md:col-span-4 relative">
+          <div className="md:col-span-5 relative">
             <label htmlFor="vocab-search-input" className="sr-only">
               Tìm kiếm từ vựng bằng chữ Hán, Pinyin hoặc tiếng Việt
             </label>
@@ -222,48 +482,32 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                 setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
-              placeholder="Tìm chữ Hán, Pinyin (xuesheng) hoặc tiếng Việt..."
+              placeholder="Tìm chữ Hán (晚安), Pinyin (wanan) hoặc tiếng Việt (chuc ngu ngon)..."
               className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:border-[#059669]"
             />
           </div>
 
-          {/* Scope Filter */}
-          <div className="md:col-span-2">
-            <label htmlFor="vocab-scope-select" className="sr-only">
-              Phạm vi HSK 1
-            </label>
-            <select
-              id="vocab-scope-select"
-              value={scopeFilter}
-              onChange={(e) => {
-                setScopeFilter(e.target.value as typeof scopeFilter);
-                setCurrentPage(0);
-                setFlashcardIndex(0);
-              }}
-              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
-            >
-              <option value="all">Toàn bộ ({HSK1_VOCABULARY.length})</option>
-              <option value="official">Chính thức HSK 1 ({OFFICIAL_HSK1_VOCABULARY.length})</option>
-              <option value="supplementary">Từ bổ trợ ({SUPPLEMENTARY_HSK1_VOCABULARY.length})</option>
-            </select>
-          </div>
-
-          {/* Lesson Filter */}
+          {/* Lesson Filter (applicable to All / HSK 1 official) */}
           <div className="md:col-span-2">
             <label htmlFor="vocab-lesson-select" className="sr-only">
-              Lọc theo bài học
+              Lọc theo bài học HSK 1
             </label>
             <select
               id="vocab-lesson-select"
               value={selectedLesson}
+              disabled={scopeFilter === 'essential' || scopeFilter === 'supplementary'}
               onChange={(e) => {
                 setSelectedLesson(e.target.value);
                 setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
-              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669]"
+              className="w-full px-3 py-2.5 min-h-[44px] text-xs sm:text-sm rounded-xl border border-stone-200 dark:border-slate-700 bg-[#F8F7F2] dark:bg-slate-900 text-stone-900 dark:text-slate-100 focus:outline-none focus:border-[#059669] disabled:opacity-50"
             >
-              <option value="all">Tất cả bài (1–14)</option>
+              <option value="all">
+                {scopeFilter === 'essential'
+                  ? 'Không giới hạn bài HSK'
+                  : 'Tất cả bài HSK 1 (1–14)'}
+              </option>
               {HSK1_COMPLETE_LESSONS.slice(0, 14).map((les, idx) => (
                 <option key={les.id} value={les.id}>
                   Bài {idx + 1} ({les.vocabIds.length} từ)
@@ -273,7 +517,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
           </div>
 
           {/* Topic Dropdown */}
-          <div className="md:col-span-2">
+          <div className="md:col-span-3">
             <label htmlFor="vocab-topic-select" className="sr-only">
               Lọc theo chủ đề
             </label>
@@ -282,6 +526,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
               value={selectedTopic}
               onChange={(e) => {
                 setSelectedTopic(e.target.value);
+                setSelectedEssentialCategory('all');
                 setCurrentPage(0);
                 setFlashcardIndex(0);
               }}
@@ -328,7 +573,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
             <strong className="text-stone-900 dark:text-slate-100 tabular-nums">
               {filteredVocab.length}
             </strong>{' '}
-            / {HSK1_VOCABULARY.length} mục · Chính thức HSK 1 đã học:{' '}
+            / {ALL_VOCABULARY.length} mục · HSK 1 chính thức:{' '}
             <strong className="text-stone-900 dark:text-slate-100 tabular-nums">
               {officialLearnedCount}/{OFFICIAL_HSK1_VOCABULARY.length}
             </strong>{' '}
@@ -336,11 +581,18 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
             <strong className="text-[#059669] dark:text-emerald-400 tabular-nums">
               {officialMasteredCount}
             </strong>
-            ){supplementaryLearnedCount > 0 ? ` · Bổ trợ đã học: ${supplementaryLearnedCount}/${SUPPLEMENTARY_HSK1_VOCABULARY.length}` : ''}
+            ) · Giao tiếp thiết yếu:{' '}
+            <strong className="text-stone-900 dark:text-slate-100 tabular-nums">
+              {essentialLearnedCount}/{ESSENTIAL_CHINESE_VOCABULARY.length}
+            </strong>
+            {supplementaryLearnedCount > 0
+              ? ` · Bổ trợ: ${supplementaryLearnedCount}/${SUPPLEMENTARY_HSK1_VOCABULARY.length}`
+              : ''}
           </span>
           {(searchQuery ||
             selectedTopic !== 'all' ||
             selectedLesson !== 'all' ||
+            selectedEssentialCategory !== 'all' ||
             scopeFilter !== 'all' ||
             statusFilter !== 'all') && (
             <button
@@ -349,6 +601,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                 setSearchQuery('');
                 setSelectedTopic('all');
                 setSelectedLesson('all');
+                setSelectedEssentialCategory('all');
                 setScopeFilter('all');
                 setStatusFilter('all');
                 setCurrentPage(0);
@@ -532,43 +785,68 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                         <div
                           key={idx}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-xs text-stone-600 dark:text-slate-300 space-y-0.5"
+                          className="text-xs text-stone-600 dark:text-slate-300 space-y-1 pt-1.5 border-t border-stone-200/60 dark:border-slate-800/80"
                         >
-                          <div className="font-hanzi text-sm font-semibold text-stone-900 dark:text-slate-100">
-                            Ví dụ: {ex.hanzi}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <InteractivePinyin
-                              target={getVocabExampleTarget(
-                                currentFlashcard.id,
-                                idx,
-                                ex
-                              )}
-                              speed={audioSpeed}
-                              showIcon={showIcons}
-                              compact={true}
-                              stopPropagation={true}
-                              className="font-semibold"
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1 min-w-0">
+                              <InteractiveHanziPinyin
+                                alignment={getVocabExampleAlignment(
+                                  currentFlashcard.id,
+                                  idx,
+                                  ex
+                                )}
+                                fallbackHanzi={ex.hanzi}
+                                fallbackPinyin={ex.pinyin}
+                                showPinyin={true}
+                                showIcons={showIcons}
+                                speed={audioSpeed}
+                                compact={true}
+                                hanziClassName="text-sm sm:text-base font-semibold"
+                                pinyinClassName="text-xs font-semibold"
+                                resetKey={`${currentFlashcard.id}-fc-ex-${idx}`}
+                              />
+                            </div>
+                            <AudioTriggerButton
+                              text={ex.hanzi}
+                              defaultSpeed={audioSpeed}
+                              showSlowOption={true}
+                              size="sm"
                             />
-                            <span>— {ex.meaningVi}</span>
                           </div>
+                          <div>— {ex.meaningVi}</div>
                         </div>
                       ))}
                     </div>
                   ) : (
                     <div className="text-xs text-stone-500 dark:text-slate-400 pt-2">
-                      Chạm vào nền thẻ để xem nghĩa tiếng Việt, ví dụ & phân tích cấu tạo từ (bấm vào chữ Hán hoặc Pinyin để nghe âm thanh mà không làm lật thẻ)
+                      Chạm vào nền thẻ để xem nghĩa tiếng Việt, ví dụ &amp; phân tích cấu tạo từ (bấm vào chữ Hán hoặc Pinyin để nghe âm thanh mà không làm lật thẻ)
                     </div>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between text-xs text-stone-500 dark:text-slate-400">
-                  <span>HSK 1 (2.0)</span>
-                  <span>
-                    {isCardFlipped
-                      ? 'Mặt sau (Giải nghĩa)'
-                      : 'Mặt trước (Chữ Hán)'}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-slate-400">
+                  <span>{getClassificationLabel(currentFlashcard).text}</span>
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center gap-3"
+                  >
+                    {!progress.reviewStates[currentFlashcard.id] &&
+                      onMarkAsLearned && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkAsLearned(currentFlashcard.id)}
+                          className="inline-flex items-center gap-1 font-semibold text-[#059669] dark:text-emerald-400 hover:underline"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Đánh dấu đã học</span>
+                        </button>
+                      )}
+                    <span>
+                      {isCardFlipped
+                        ? 'Mặt sau (Giải nghĩa)'
+                        : 'Mặt trước (Chữ Hán)'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -639,6 +917,12 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                 const isFav = progress.favoriteVocabIds.includes(item.id);
                 const inReview = Boolean(progress.reviewStates[item.id]);
                 const wfTargets = getWordFormationTargets(item);
+                const classification = getClassificationLabel(item);
+                const headAlignment = getVocabHeadwordAlignment(item);
+                const hasMultiWordHead =
+                  headAlignment.aligned &&
+                  headAlignment.tokens.filter((t) => t.type === 'word').length >
+                    1;
 
                 return (
                   <article
@@ -648,9 +932,9 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                     <div className="space-y-3">
                       {/* Top Metadata Line (Zero-pill discipline: unboxed text with separators) */}
                       <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-slate-400">
-                        <div>
-                          <span className={item.isOfficialHsk1 === false ? 'text-amber-700 dark:text-amber-400 font-semibold' : ''}>
-                            {item.isOfficialHsk1 === false ? 'Bổ trợ HSK 1' : 'HSK 1 Chính thức'}
+                        <div className="min-w-0">
+                          <span className={classification.className}>
+                            {classification.text}
                           </span>
                           <span aria-hidden="true"> · </span>
                           <span>{item.topic}</span>
@@ -661,7 +945,7 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                           type="button"
                           onClick={() => onToggleFavorite(item.id)}
                           aria-label={`Yêu thích ${item.hanzi}`}
-                          className={`inline-flex items-center gap-1 text-xs font-medium transition-colors ${
+                          className={`inline-flex items-center gap-1 text-xs font-medium transition-colors shrink-0 ${
                             isFav
                               ? 'text-amber-600 dark:text-amber-400'
                               : 'text-stone-400 hover:text-stone-700 dark:hover:text-slate-200'
@@ -675,22 +959,22 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                         </button>
                       </div>
 
-                      {/* Hanzi, Pinyin, Meaning and Audio */}
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-baseline gap-2.5">
-                            <h2
-                              className={`font-hanzi font-bold text-stone-900 dark:text-slate-100 ${hanziSizeClass}`}
-                            >
-                              {item.hanzi}
-                            </h2>
-                            <InteractivePinyin
-                              target={getVocabPronunciationTarget(item)}
-                              speed={audioSpeed}
-                              showIcon={showIcons}
-                              className="text-base sm:text-lg font-semibold"
-                            />
-                          </div>
+                      {/* Hanzi, Pinyin (Bidirectional Interactive Highlighting), Meaning & Audio */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <InteractiveHanziPinyin
+                            alignment={headAlignment}
+                            fallbackHanzi={item.hanzi}
+                            fallbackPinyin={item.pinyin}
+                            showPinyin={true}
+                            showIcons={showIcons}
+                            speed={audioSpeed}
+                            compact={true}
+                            hanziClassName={hanziSizeClass}
+                            pinyinClassName="text-base sm:text-lg font-semibold"
+                            showWordInfoBar={hasMultiWordHead}
+                            resetKey={`voc-head-${item.id}`}
+                          />
                           {item.spokenPinyin && item.spokenPinyin !== item.pinyin && (
                             <div className="text-xs font-medium text-red-700 dark:text-red-400">
                               Phát âm thực tế (biến điệu): {item.spokenPinyin}
@@ -706,14 +990,17 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                           )}
                         </div>
 
-                        <AudioTriggerButton
-                          text={item.hanzi}
-                          defaultSpeed={audioSpeed}
-                          size="sm"
-                        />
+                        <div className="shrink-0">
+                          <AudioTriggerButton
+                            text={item.hanzi}
+                            defaultSpeed={audioSpeed}
+                            showSlowOption={true}
+                            size="sm"
+                          />
+                        </div>
                       </div>
 
-                      {/* Word Formation Note if available (Section 8.3: each morpheme + compound independently clickable!) */}
+                      {/* Word Formation Note if available (each morpheme + compound independently clickable!) */}
                       {item.wordFormation && wfTargets && (
                         <div className="rounded-lg bg-stone-50 dark:bg-slate-800/60 border border-stone-200/80 dark:border-slate-700/80 p-3.5 space-y-1.5 text-xs">
                           <div className="flex flex-wrap items-center gap-1.5 font-semibold text-stone-900 dark:text-slate-100">
@@ -760,45 +1047,53 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                         </div>
                       )}
 
-                      {/* Examples */}
+                      {/* Examples with Hanzi–Pinyin Bidirectional Highlighting + Normal/Slow Audio */}
                       {item.examples.map((ex, idx) => (
                         <div
                           key={idx}
-                          className="pt-2 border-t border-stone-100 dark:border-slate-800 flex items-start justify-between gap-3"
+                          className="pt-2.5 border-t border-stone-100 dark:border-slate-800 flex items-start justify-between gap-3"
                         >
-                          <div className="space-y-0.5 text-xs">
-                            <div className="font-hanzi text-sm font-medium text-stone-900 dark:text-slate-100">
-                              {ex.hanzi}
-                            </div>
-                            <div>
-                              <InteractivePinyin
-                                target={getVocabExampleTarget(
-                                  item.id,
-                                  idx,
-                                  ex
-                                )}
-                                speed={audioSpeed}
-                                showIcon={showIcons}
-                                compact={true}
-                                className="font-medium"
-                              />
-                            </div>
+                          <div className="space-y-1 text-xs min-w-0 flex-1">
+                            <InteractiveHanziPinyin
+                              alignment={getVocabExampleAlignment(
+                                item.id,
+                                idx,
+                                ex
+                              )}
+                              fallbackHanzi={ex.hanzi}
+                              fallbackPinyin={ex.pinyin}
+                              showPinyin={true}
+                              showIcons={showIcons}
+                              speed={audioSpeed}
+                              compact={true}
+                              hanziClassName="text-sm sm:text-[15px] font-medium"
+                              pinyinClassName="text-xs font-medium"
+                              showWordInfoBar={true}
+                              resetKey={`voc-ex-${item.id}-${idx}`}
+                            />
+                            {ex.spokenPinyin && ex.spokenPinyin !== ex.pinyin && (
+                              <div className="text-[11px] font-medium text-red-700 dark:text-red-400">
+                                Đọc thực tế: {ex.spokenPinyin}
+                              </div>
+                            )}
                             <div className="text-stone-600 dark:text-slate-300">
                               {ex.meaningVi}
                             </div>
                           </div>
-                          <AudioTriggerButton
-                            text={ex.hanzi}
-                            defaultSpeed={audioSpeed}
-                            showSlowOption={false}
-                            size="sm"
-                          />
+                          <div className="shrink-0">
+                            <AudioTriggerButton
+                              text={ex.hanzi}
+                              defaultSpeed={audioSpeed}
+                              showSlowOption={true}
+                              size="sm"
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
 
-                    {/* Footer: Review Status & Add to SRS button */}
-                    <div className="pt-3 border-t border-stone-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                    {/* Footer: Review Status, Mark as Learned & Add to SRS button */}
+                    <div className="pt-3 border-t border-stone-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-stone-500 dark:text-slate-400">
                         {getReviewStatusText(item)}
                       </span>
@@ -808,17 +1103,32 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
                           <span>Trong bộ Ôn tập</span>
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => onAddToReviewQueue(item.id)}
-                          className="inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-400 hover:underline whitespace-nowrap"
-                        >
-                          <PlusCircle
-                            className="w-3.5 h-3.5"
-                            aria-hidden="true"
-                          />
-                          <span>Thêm vào Ôn tập SRS</span>
-                        </button>
+                        <div className="flex items-center gap-3">
+                          {onMarkAsLearned && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkAsLearned(item.id)}
+                              className="inline-flex items-center gap-1 font-semibold text-stone-700 dark:text-slate-200 hover:text-[#059669] dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+                            >
+                              <CheckCircle2
+                                className="w-3.5 h-3.5"
+                                aria-hidden="true"
+                              />
+                              <span>Đánh dấu đã học</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onAddToReviewQueue(item.id)}
+                            className="inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                          >
+                            <PlusCircle
+                              className="w-3.5 h-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>Thêm vào SRS</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </article>

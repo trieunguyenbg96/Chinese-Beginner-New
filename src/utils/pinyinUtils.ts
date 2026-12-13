@@ -42,33 +42,71 @@ export function stripPinyinTones(pinyin: string): string {
 }
 
 /**
- * Matches a search query against Hanzi, tone-marked Pinyin, toneless Pinyin, and Vietnamese meaning.
+ * Strips Vietnamese diacritics (including đ/Đ -> d) for flexible accent-insensitive search.
+ */
+export function stripVietnameseTones(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .trim();
+}
+
+function compactPinyinForSearch(pinyin: string): string {
+  return stripPinyinTones(pinyin).replace(/[\s'’.,?!，。？！]+/g, '');
+}
+
+/**
+ * Matches a search query against Hanzi, tone-marked Pinyin, toneless Pinyin,
+ * spoken Pinyin, Vietnamese with diacritics, and Vietnamese without diacritics.
  */
 export function matchesSearchQuery(
   query: string,
-  item: { hanzi: string; pinyin: string; meaningVi: string; topic?: string }
+  item: {
+    hanzi: string;
+    pinyin: string;
+    spokenPinyin?: string;
+    meaningVi: string;
+    topic?: string;
+  }
 ): boolean {
   const q = query.normalize('NFC').trim().toLowerCase();
   if (!q) return true;
 
   const qToneless = stripPinyinTones(q);
-  const qNoSpaces = qToneless.replace(/\s+/g, '');
+  const qCompactPinyin = compactPinyinForSearch(q);
+  const qViPlain = stripVietnameseTones(q);
 
   const hanziMatch = item.hanzi.toLowerCase().includes(q);
   const exactPinyinMatch = item.pinyin.normalize('NFC').toLowerCase().includes(q);
   const tonelessPinyin = stripPinyinTones(item.pinyin);
   const tonelessPinyinMatch =
     tonelessPinyin.includes(qToneless) ||
-    tonelessPinyin.replace(/\s+/g, '').includes(qNoSpaces);
-  const meaningMatch = item.meaningVi.normalize('NFC').toLowerCase().includes(q);
+    (qCompactPinyin.length > 0 &&
+      compactPinyinForSearch(item.pinyin).includes(qCompactPinyin));
+
+  const spokenPinyinMatch = item.spokenPinyin
+    ? item.spokenPinyin.normalize('NFC').toLowerCase().includes(q) ||
+      stripPinyinTones(item.spokenPinyin).includes(qToneless) ||
+      (qCompactPinyin.length > 0 &&
+        compactPinyinForSearch(item.spokenPinyin).includes(qCompactPinyin))
+    : false;
+
+  const meaningMatch =
+    item.meaningVi.normalize('NFC').toLowerCase().includes(q) ||
+    stripVietnameseTones(item.meaningVi).includes(qViPlain);
+
   const topicMatch = item.topic
-    ? item.topic.normalize('NFC').toLowerCase().includes(q)
+    ? item.topic.normalize('NFC').toLowerCase().includes(q) ||
+      stripVietnameseTones(item.topic).includes(qViPlain)
     : false;
 
   return (
     hanziMatch ||
     exactPinyinMatch ||
     tonelessPinyinMatch ||
+    spokenPinyinMatch ||
     meaningMatch ||
     topicMatch
   );

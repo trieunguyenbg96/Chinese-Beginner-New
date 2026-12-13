@@ -10,6 +10,7 @@
 | :--- | :--- | :--- |
 | **Level 0: Hanyu Pinyin** | **Hoàn chỉnh** | 10 bài học nền tảng, 50 mục ngữ âm (21 thanh mẫu, thanh mẫu rỗng & `y/w`, vận mẫu đơn/kép/mũi/`er`, 4 thanh điệu + thanh nhẹ, biến điệu `3+3`/`不`/`一`, quy tắc chính tả), 51 câu bài tập ngữ âm, bảng ghép âm tiết hợp lệ (27 tổ hợp). |
 | **HSK 1 (HSK 2.0)** | **Hoàn chỉnh** | **15 bài học tiến bộ** (`lesson-hsk1-1` → `lesson-hsk1-15`), **150 từ vựng HSK 1 chính thức** (đối chiếu 1-1 với danh sách chuẩn Hanban 2012) + **3 từ bổ trợ giao tiếp** (`你好`, `电话`, `每天`), **105 bài luyện ghép câu**, **20 hội thoại giao tiếp thực tế**, **30 bài tập nghe hiểu & ngữ pháp** theo bài học, **6 chế độ ôn tập SRS**, và **3 bộ đề kiểm tra thực hành 6 kỹ năng**. |
+| **Tiếng Trung giao tiếp thiết yếu** *(Beyond HSK — Tùy chọn)* | **Hoàn chỉnh** | **105 từ & cụm từ giao tiếp đời thực mới** không trùng lặp (`voc-ess-001` → `voc-ess-105`) + **8 câu nền tảng liên kết từ HSK 1** (tổng **113 mục** qua **7 chủ đề thực tế**: Chào hỏi & Tạm biệt, Giao tiếp hằng ngày, Thời gian & Sinh hoạt, Ăn uống & Nhà hàng, Mua sắm & Giá cả, Di chuyển & Hỏi đường, Cảm xúc & Quan tâm), kèm 210 câu ví dụ, đối chiếu tô sáng hai chiều Hán tự – Pinyin, phát âm tốc độ thường/chậm và theo dõi tiến độ tách biệt khỏi mốc 150 từ HSK 1. |
 | **HSK 2 (300 từ tích lũy)** | Đang phát triển | Dự kiến mở ở Giai đoạn tiếp theo. |
 | **HSK 3 (600 từ tích lũy)** | Đang phát triển | Dự kiến mở ở Giai đoạn tiếp theo. |
 
@@ -49,6 +50,16 @@ npx tsx scripts/verifyAudioHotfixV1_1.ts
 
 # 4. Đối chiếu trọn bộ 150 từ HSK 1, 15 bài học, 105 ghép câu, 20 hội thoại, 3 đề kiểm tra & playSequence
 npx tsx scripts/verifyPhase02.ts
+
+# 5. Đối chiếu tô sáng hai chiều Hán tự – Pinyin (20 hội thoại)
+npx tsx scripts/verifyHanziPinyinAlignment.ts
+
+# 6. Chuẩn bị & triển khai Google Auth + Google Drive Sync (Phase 02–03)
+npx tsx scripts/verifyGoogleAuthPrep.ts
+npx tsx scripts/verifyPhase03AuthSync.ts
+
+# 7. Gói mở rộng Tiếng Trung giao tiếp thiết yếu (105 từ mới, 7 chủ đề, tìm kiếm, SRS & Cloud Sync)
+npx tsx scripts/verifyEssentialChinese.ts
 ```
 
 ---
@@ -68,8 +79,8 @@ npx tsx scripts/verifyPhase02.ts
 
 ## 4. Kiến trúc mã nguồn chính
 
-- `src/types/curriculum.ts`: Toàn bộ kiểu dữ liệu TypeScript ổn định (`Level`, `Lesson`, `VocabularyItem`, `Dialogue`, `Exercise`, `PracticeAssessment`, `AssessmentRecord`, `UserProgress`).
-- `src/data/vocabData.ts` & `src/data/hsk1VocabExpansion.ts`: 150 từ HSK 1 chính thức (`isOfficialHsk1: true`) + 3 từ bổ trợ (`isOfficialHsk1: false`), giữ nguyên 34 ID di sản (`voc-hsk1-01` → `voc-hsk1-34`).
+- `src/types/curriculum.ts`: Toàn bộ kiểu dữ liệu TypeScript ổn định (`Level`, `Lesson`, `VocabularyItem`, `EssentialChineseCategory`, `Dialogue`, `Exercise`, `PracticeAssessment`, `AssessmentRecord`, `UserProgress`).
+- `src/data/vocabData.ts`, `src/data/hsk1VocabExpansion.ts`, `src/data/essentialChineseData.ts` & `src/data/essentialChinesePart2.ts`: 150 từ HSK 1 chính thức (`isOfficialHsk1: true`) + 3 từ bổ trợ (`isOfficialHsk1: false`) + 105 từ/cụm từ Tiếng Trung giao tiếp thiết yếu mới (`voc-ess-001` → `voc-ess-105`, gắn nhãn `vocabularyCategory: 'essential_chinese'`), giữ nguyên toàn bộ 153 ID HSK 1 di sản.
 - `src/data/hsk1LessonsData.ts`: 15 bài học HSK 1 hoàn chỉnh + 29 bài tập nghe hiểu & ngữ pháp theo bài học (kết hợp bài nghe `ex-drill-04` di sản ở Bài 1).
 - `src/data/sentenceExercisesExpansion.ts` & `src/data/exercisesAndDialoguesData.ts`: 105 bài luyện ghép câu (hỗ trợ nhiều đáp án đúng), 20 hội thoại thực tế, 10 bộ thủ/thành phần Hán tự.
 - `src/data/assessmentsData.ts`: 3 bộ đề thực hành nguyên bản (18 câu/đề, đủ 6 kỹ năng, kèm tuyên bố miễn trừ không phải đề thi chứng chỉ chính thức).

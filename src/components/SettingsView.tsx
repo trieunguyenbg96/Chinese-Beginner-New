@@ -33,6 +33,7 @@ import {
   detectBrowserAndOsInfo,
 } from '../services/audioService';
 import {
+  ESSENTIAL_CHINESE_NEW_ENTRIES,
   OFFICIAL_HSK1_VOCABULARY,
   SUPPLEMENTARY_HSK1_VOCABULARY,
 } from '../data/vocabData';
@@ -1331,9 +1332,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800">
-            <div className="text-stone-500 dark:text-slate-400">Từ vựng HSK 1</div>
+            <div className="text-stone-500 dark:text-slate-400">Từ vựng HSK 1 &amp; Thiết yếu</div>
             <div className="font-bold text-stone-900 dark:text-slate-100 tabular-nums mt-0.5">
-              {OFFICIAL_HSK1_VOCABULARY.length} chính thức + {SUPPLEMENTARY_HSK1_VOCABULARY.length} bổ trợ
+              {OFFICIAL_HSK1_VOCABULARY.length} HSK 1 + {SUPPLEMENTARY_HSK1_VOCABULARY.length} bổ trợ + {ESSENTIAL_CHINESE_NEW_ENTRIES.length} thiết yếu
             </div>
           </div>
           <div className="p-3 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800">

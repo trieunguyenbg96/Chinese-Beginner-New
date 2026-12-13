@@ -234,6 +234,61 @@ export function countVocabProgressBySet(
 }
 
 /**
+ * Counts Official HSK 1, Supplementary HSK 1, and Essential Chinese vocabulary progress independently
+ * so Essential Chinese items NEVER inflate Official HSK 1 completion (strictly out of 150)
+ * and Supplementary HSK 1 counts stay strictly out of the 3 preserved supplementary items.
+ */
+export function countVocabProgressByCategory(
+  reviewStates: Record<string, ReviewState>,
+  officialVocabIdSet: Set<string>,
+  supplementaryVocabIdSet: Set<string>,
+  essentialVocabIdSet: Set<string>
+): {
+  officialLearnedCount: number;
+  officialMasteredCount: number;
+  supplementaryLearnedCount: number;
+  supplementaryMasteredCount: number;
+  essentialLearnedCount: number;
+  essentialMasteredCount: number;
+} {
+  let officialLearnedCount = 0;
+  let officialMasteredCount = 0;
+  let supplementaryLearnedCount = 0;
+  let supplementaryMasteredCount = 0;
+  let essentialLearnedCount = 0;
+  let essentialMasteredCount = 0;
+
+  for (const state of Object.values(reviewStates)) {
+    if (state.itemType !== 'vocab') continue;
+    const status = getVocabMasteryStatus(state);
+    const isLearned = status === 'learned' || status === 'mastered';
+    const isMastered = status === 'mastered';
+
+    if (officialVocabIdSet.has(state.itemId)) {
+      if (isLearned) officialLearnedCount += 1;
+      if (isMastered) officialMasteredCount += 1;
+    } else if (supplementaryVocabIdSet.has(state.itemId)) {
+      if (isLearned) supplementaryLearnedCount += 1;
+      if (isMastered) supplementaryMasteredCount += 1;
+    }
+
+    if (essentialVocabIdSet.has(state.itemId)) {
+      if (isLearned) essentialLearnedCount += 1;
+      if (isMastered) essentialMasteredCount += 1;
+    }
+  }
+
+  return {
+    officialLearnedCount,
+    officialMasteredCount,
+    supplementaryLearnedCount,
+    supplementaryMasteredCount,
+    essentialLearnedCount,
+    essentialMasteredCount,
+  };
+}
+
+/**
  * Calculates current streak in days from xpByDate and today's local date.
  * Derived strictly from real completed activities and local calendar dates.
  */

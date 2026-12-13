@@ -1,6 +1,11 @@
 import { VocabularyItem } from '../types/curriculum';
 import { stripPinyinTones } from '../utils/pinyinUtils';
 import { HSK1_VOCAB_EXPANSION } from './hsk1VocabExpansion';
+import {
+  ESSENTIAL_CHINESE_CATEGORIES,
+  ESSENTIAL_CHINESE_NEW_VOCABULARY,
+  EXISTING_ESSENTIAL_LINK_MAP,
+} from './essentialChineseData';
 
 /**
  * Official Legacy HSK 2.0 (Hanban / Confucius Institute 2012 Revision) Level 1 Vocabulary Reference List.
@@ -767,15 +772,28 @@ const RAW_COMBINED_HSK1_VOCABULARY: VocabularyItem[] = [
 ];
 
 /**
- * Complete HSK 1 vocabulary dataset (153 total entries):
+ * Complete HSK 1 vocabulary dataset (153 total entries — preserved intact with exact stable IDs):
  * - Exactly 150 unique official HSK 2.0 (Hanban 2012) Level 1 entries (`isOfficialHsk1 === true`)
  * - 3 preserved supplementary beginner expressions (`isOfficialHsk1 === false`)
+ * - Selected everyday entries also link to Essential Chinese categories via `essentialCategories`
+ *   WITHOUT creating duplicate IDs or altering HSK 1 official counts.
  */
 export const HSK1_VOCABULARY: VocabularyItem[] = RAW_COMBINED_HSK1_VOCABULARY.map(
-  (item) => ({
-    ...item,
-    pinyinSearchable: item.pinyinSearchable || stripPinyinTones(item.pinyin),
-  })
+  (item) => {
+    const linkedEssentialCats = EXISTING_ESSENTIAL_LINK_MAP[item.id];
+    return {
+      ...item,
+      pinyinSearchable: item.pinyinSearchable || stripPinyinTones(item.pinyin),
+      vocabularyCategory:
+        item.isOfficialHsk1 === true ? 'hsk1_official' : 'supplementary',
+      ...(linkedEssentialCats
+        ? {
+            isEssentialChinese: true,
+            essentialCategories: linkedEssentialCats,
+          }
+        : {}),
+    };
+  }
 );
 
 export const OFFICIAL_HSK1_VOCABULARY: VocabularyItem[] =
@@ -787,3 +805,48 @@ export const SUPPLEMENTARY_HSK1_VOCABULARY: VocabularyItem[] =
 export const OFFICIAL_HSK1_VOCAB_ID_SET = new Set<string>(
   OFFICIAL_HSK1_VOCABULARY.map((item) => item.id)
 );
+
+export const SUPPLEMENTARY_HSK1_VOCAB_ID_SET = new Set<string>(
+  SUPPLEMENTARY_HSK1_VOCABULARY.map((item) => item.id)
+);
+
+/**
+ * Normalized 105 brand-new Essential Chinese everyday communication entries (`voc-ess-001` .. `voc-ess-105`).
+ */
+export const ESSENTIAL_CHINESE_NEW_ENTRIES: VocabularyItem[] =
+  ESSENTIAL_CHINESE_NEW_VOCABULARY.map((item) => ({
+    ...item,
+    isOfficialHsk1: false,
+    vocabularyCategory: 'essential_chinese',
+    isEssentialChinese: true,
+    pinyinSearchable: item.pinyinSearchable || stripPinyinTones(item.pinyin),
+  }));
+
+/**
+ * Full unified vocabulary catalog across Chinese Beginner (258 unique entries):
+ * - 150 Official HSK 1
+ * - 3 Supplementary HSK 1
+ * - 105 New Essential Chinese everyday communication words & phrases
+ */
+export const ALL_VOCABULARY: VocabularyItem[] = [
+  ...HSK1_VOCABULARY,
+  ...ESSENTIAL_CHINESE_NEW_ENTRIES,
+];
+
+/**
+ * Complete Essential Chinese view (113 entries: 105 brand-new + 8 linked existing everyday phrases).
+ * Every entry has a single stable ID; linked HSK 1 entries retain their original `voc-hsk1-*` IDs.
+ */
+export const ESSENTIAL_CHINESE_VOCABULARY: VocabularyItem[] = ALL_VOCABULARY.filter(
+  (item) => item.isEssentialChinese === true
+);
+
+export const ESSENTIAL_CHINESE_VOCAB_ID_SET = new Set<string>(
+  ESSENTIAL_CHINESE_VOCABULARY.map((item) => item.id)
+);
+
+export const ESSENTIAL_CHINESE_NEW_VOCAB_ID_SET = new Set<string>(
+  ESSENTIAL_CHINESE_NEW_ENTRIES.map((item) => item.id)
+);
+
+export { ESSENTIAL_CHINESE_CATEGORIES, EXISTING_ESSENTIAL_LINK_MAP };
