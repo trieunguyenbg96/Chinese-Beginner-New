@@ -315,6 +315,16 @@ export const PinyinLabView: React.FC<PinyinLabViewProps> = ({
       ? filterItemsByCategory('minimal_pair')
       : [];
 
+  React.useEffect(() => {
+    if (currentItems.length === 0) return;
+    audioService.preloadTargets(
+      currentItems.slice(0, 12).map((item) => ({
+        id: `py-${item.id}-audio`,
+        hanzi: item.audioText || item.sampleSyllableHanzi || item.exampleHanzi,
+      }))
+    );
+  }, [subTab]);
+
   return (
     <div className="space-y-8">
       {/* Header & Linguistic Honesty Banner */}

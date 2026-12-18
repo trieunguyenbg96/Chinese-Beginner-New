@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "version": "2.0.0",
+  "generatedAt": "2026-12-18T14:58:44.231Z",
+  "basePath": "/audio",
+  "expectedTotalItems": 1363,
+  "expectedUniqueTexts": 984,
+  "availableCount": 0,
+  "missingCount": 984,
+  "totalSizeBytes": 0,
+  "coverageByCurriculum": {
+    "pinyin": {
+      "expectedItems": 484,
+      "expectedUnique": 251,
+      "available": 0,
+      "missing": 251
+    },
+    "hsk1": {
+      "expectedItems": 359,
+      "expectedUnique": 266,
+      "available": 0,
+      "missing": 266
+    },
+    "essential": {
+      "expectedItems": 315,
+      "expectedUnique": 315,
+      "available": 0,
+      "missing": 315
+    },
+    "dialogues": {
+      "expectedItems": 100,
+      "expectedUnique": 85,
+      "available": 0,
+      "missing": 85
+    },
+    "sentences": {
+      "expectedItems": 105,
+      "expectedUnique": 67,
+      "available": 0,
+      "missing": 67
+    },
+    "hsk2": {
+      "expectedItems": 0,
+      "expectedUnique": 0,
+      "available": 0,
+      "missing": 0
+    },
+    "hsk3": {
+      "expectedItems": 0,
+      "expectedUnique": 0,
+      "available": 0,
+      "missing": 0
+    }
+  },
+  "entries": {},
+  "textIndex": {}
+}

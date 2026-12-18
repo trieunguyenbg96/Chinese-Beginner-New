@@ -74,6 +74,15 @@ export const ConversationsView: React.FC<ConversationsViewProps> = ({
   );
   const currentDialogue = DIALOGUES[currentIdx] || DIALOGUES[0];
 
+  useEffect(() => {
+    audioService.preloadTargets(
+      currentDialogue.turns.map((turn) => ({
+        id: `dlg-${currentDialogue.id}-${turn.id}`,
+        hanzi: turn.hanzi,
+      }))
+    );
+  }, [currentDialogue]);
+
   const referencedVocab = currentDialogue.vocabIds
     ? HSK1_VOCABULARY.filter((v) => currentDialogue.vocabIds!.includes(v.id))
     : [];

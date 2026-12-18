@@ -4,6 +4,30 @@ Tất cả các thay đổi quan trọng của dự án **Chinese Beginner** đ�
 
 ---
 
+## [1.2.0-beta] — Universal Audio Engine 2.0
+
+> **Tagline:** *Fast Audio · Cross-Platform · Device Independent*
+
+### Kiến trúc Universal Audio Engine 2.0 & Smart Cache
+- **Hệ thống phát âm 4 tầng ưu tiên thống nhất (`src/services/audioService.ts`):**
+  - **Priority 01 — Cached Static Audio:** Bộ nhớ đệm hai lớp (`src/services/audioCacheService.ts`) gồm RAM LRU (`maxEntries: 80`, `15 MB`) + Cache Storage API (`cb-audio-cache-v2.0`, `maxEntries: 250`, `35 MB`), tự dọn phiên bản cache cũ, tuyệt đối không lưu dữ liệu nhị phân vào `localStorage`, không đăng ký Service Worker và không cache API/token nhạy cảm.
+  - **Priority 02 — Hosted Pre-generated Static Audio:** Tra cứu qua Audio Manifest đã xác thực (`src/services/audioManifestService.ts` -> `/audio/manifest.json`) theo cả `id` ổn định lẫn văn bản chữ Hán chuẩn hóa, hỗ trợ `preservesPitch = true` ở tốc độ `0.75x` và `1.0x`. Không khởi tạo Native TTS trước khi thử audio tĩnh.
+  - **Priority 03 — Native Web Speech API Fallback (Tối ưu Android China ROM):** Bỏ qua lệnh `speechSynthesis.cancel()` dư thừa khi engine đang rảnh để giảm độ trễ khởi tạo Android TTS IPC Binder trên thiết bị như Lenovo Xiaoxin Pad Pro GT (`TB710FU` · ZUX OS CN · Android 16), vẫn ngắt luồng chính xác khi đang phát hoặc bấm Dừng; giữ lọc nghiêm ngặt giọng Phổ thông Đại lục và chặn tuyệt đối tiếng Quảng Đông/Anh/Pinyin Latin.
+  - **Priority 04 — Audio Diagnostics 2.0 & Recovery:** Không thất bại im lặng; luôn hiển thị thông báo tiếng Việt rõ ràng và cung cấp công cụ chẩn đoán toàn diện.
+- **Bộ điều khiển phát âm thống nhất:** Hỗ trợ `Play / Pause / Resume / Stop / Replay`, chống chồng âm trên thao tác bấm nhanh liên tiếp, hủy request lỗi thời, đo độ trễ khởi phát thực tế (`performance.now()`), giữ nguyên 100% đối chiếu tô sáng hai chiều Hán tự – Pinyin (`InteractiveHanziPinyin`).
+
+### Thư viện Audio tĩnh, Pipeline & Tải trước thông minh
+- **Audio Catalog & Pipeline (`src/utils/audioCatalogBuilder.ts`, `scripts/audioPipeline.ts`):**
+  - Quét toàn bộ giáo trình hiện tại (**1.363** tham chiếu -> **984** mục chuẩn hóa sau khử trùng lặp, tiết kiệm 379 tệp trùng), sinh `public/audio/manifest.json` đã xác thực (0 liên kết hỏng, không tạo tệp MP3 giả/rỗng) và sẵn sàng mở rộng HSK 2 / HSK 3.
+- **Intelligent Preloader (`src/services/audioPreloader.ts`):** Tải trước có giới hạn đồng thời (`maxConcurrent = 2`) theo đúng ngữ cảnh đang học (trang Từ vựng đang xem, Flashcard/SRS hiện tại + 3 thẻ kế tiếp, hội thoại/bài học/tab Pinyin đang mở), tôn trọng chế độ tiết kiệm dữ liệu (`saveData`) và mạng chậm (`2g`/`slow-2g`).
+
+### Cài đặt Âm thanh & Chẩn đoán Âm thanh 2.0
+- **Cài đặt `Âm thanh & Phát âm` (`SettingsView`):** Bổ sung 3 chế độ phát âm (**Tự động — Khuyến nghị**, **Audio chất lượng cao**, **Giọng nói thiết bị**), thẻ trạng thái trực quan, nút **Kiểm tra âm thanh**, **Xóa bộ nhớ đệm âm thanh** (bảo toàn 100% tiến độ học tập) và **Khôi phục cài đặt âm thanh mặc định**.
+- **Chẩn đoán Âm thanh 2.0:** Kiểm tra `HTMLAudioElement`, `Web Audio API`, `Web Speech API`, giọng Mandarin khả dụng, tính toàn vẹn Audio Manifest, thử tải mạng (HTTP status + MIME), bộ nhớ đệm, độ trễ khởi phát; không đánh dấu Đạt cho mục chưa chạy; nút **Sao chép báo cáo chẩn đoán** tự động ẩn toàn bộ token, cookie và email.
+- **Kiểm thử tự động & Tài liệu:** Bổ sung `scripts/verifyAudioEngine2.ts` và `docs/UNIVERSAL_AUDIO_ENGINE_2.md`.
+
+---
+
 ## [1.1.0-beta] — Essential Chinese Expansion: 100+ Everyday Words & Phrases
 
 > **Tagline:** *Beyond HSK — Learn Chinese for Real Life*

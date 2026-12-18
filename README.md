@@ -60,7 +60,13 @@ npx tsx scripts/verifyPhase03AuthSync.ts
 
 # 7. Gói mở rộng Tiếng Trung giao tiếp thiết yếu (105 từ mới, 7 chủ đề, tìm kiếm, SRS & Cloud Sync)
 npx tsx scripts/verifyEssentialChinese.ts
+
+# 8. Universal Audio Engine 2.0 (Manifest, Smart Cache, Preloader, Static-First, Android TTS & Diagnostics 2.0)
+npx tsx scripts/audioPipeline.ts --validate --report
+npx tsx scripts/verifyAudioEngine2.ts
 ```
+
+> Xem tài liệu kiến trúc chi tiết, bảng ước tính dung lượng/chi phí nguồn giọng tiếng Trung hợp pháp và checklist kiểm thử thiết bị Android tại `docs/UNIVERSAL_AUDIO_ENGINE_2.md`.
 
 ---
 

@@ -206,6 +206,22 @@ export const VocabularyView: React.FC<VocabularyViewProps> = ({
     return filteredVocab.slice(start, start + VOCAB_PAGE_SIZE);
   }, [filteredVocab, safePage]);
 
+  // Intelligent context-scoped preloading (current + next 3 flashcards, or visible page items)
+  useEffect(() => {
+    if (viewMode === 'flashcard') {
+      const slice = filteredVocab.slice(flashcardIndex, flashcardIndex + 4);
+      audioService.preloadTargets(
+        slice.map((v) => ({ id: `voc-${v.id}`, hanzi: v.hanzi, audioAsset: v.audioAsset }))
+      );
+      return;
+    }
+    audioService.preloadTargets(
+      paginatedVocab
+        .slice(0, 12)
+        .map((v) => ({ id: `voc-${v.id}`, hanzi: v.hanzi, audioAsset: v.audioAsset }))
+    );
+  }, [viewMode, flashcardIndex, filteredVocab, paginatedVocab]);
+
   const wordFormationItems = useMemo(
     () => ALL_VOCABULARY.filter((v) => Boolean(v.wordFormation)),
     []

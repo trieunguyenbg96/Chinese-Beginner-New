@@ -60,17 +60,125 @@ export type AudioPlaybackState =
   | 'idle'
   | 'loading'
   | 'playing'
+  | 'paused'
   | 'stopped'
   | 'unavailable'
   | 'error';
 
+export type AudioPlaybackMode = 'auto' | 'static_first' | 'native_tts';
+
 export type AudioSourcePriority =
+  | 'cached_static'
+  | 'hosted_static'
   | 'recorded'
   | 'system_mandarin_voice'
   | 'browser_managed'
   | 'server_tts'
   | 'sample_fallback'
   | 'unavailable';
+
+export type AudioCurriculumGroup =
+  | 'pinyin'
+  | 'hsk1'
+  | 'essential'
+  | 'dialogues'
+  | 'sentences'
+  | 'hsk2'
+  | 'hsk3';
+
+export interface AudioManifestEntry {
+  id: string;
+  curriculum: AudioCurriculumGroup;
+  audioType: AudioTargetType;
+  hanzi: string;
+  pinyin: string;
+  path: string; // Public relative path, e.g. /audio/hsk1/voc-hsk1-01.mp3
+  format: 'mp3';
+  bitrateKbps?: number;
+  durationMs?: number;
+  sizeBytes: number;
+  sha256?: string;
+  version: string;
+  sourceIds?: string[]; // Deduplicated curriculum item IDs sharing this canonical audio
+}
+
+export interface AudioManifest {
+  schemaVersion: number;
+  version: string;
+  generatedAt: string;
+  basePath: string;
+  expectedTotalItems: number;
+  expectedUniqueTexts: number;
+  availableCount: number;
+  missingCount: number;
+  totalSizeBytes: number;
+  coverageByCurriculum: Record<
+    AudioCurriculumGroup,
+    {
+      expectedItems: number;
+      expectedUnique: number;
+      available: number;
+      missing: number;
+    }
+  >;
+  entries: Record<string, AudioManifestEntry>;
+  textIndex: Record<string, string>; // Normalized Hanzi -> canonical manifest entry ID
+}
+
+export interface AudioLatencyMetrics {
+  source: AudioSourcePriority;
+  startupLatencyMs: number;
+  cacheHit: boolean;
+  measuredAtIso: string;
+  targetId?: string;
+}
+
+export interface AudioCacheStats {
+  version: string;
+  cacheStorageSupported: boolean;
+  memoryEntryCount: number;
+  memoryBytes: number;
+  persistentEntryCount: number;
+  persistentBytes: number;
+  totalUniqueEntries: number;
+  totalEstimatedBytes: number;
+  hits: number;
+  misses: number;
+}
+
+export type AudioDiagnosticStatus =
+  | 'not_run'
+  | 'pass'
+  | 'warn'
+  | 'fail'
+  | 'info';
+
+export interface AudioDiagnosticCheckItem {
+  id: string;
+  labelVi: string;
+  status: AudioDiagnosticStatus;
+  detailVi: string;
+}
+
+export interface AudioDiagnosticsReport {
+  executedAtIso: string;
+  engineVersion: string;
+  audioMode: AudioPlaybackMode;
+  activeSource: AudioSourcePriority;
+  browserVi: string;
+  osVi: string;
+  checks: AudioDiagnosticCheckItem[];
+  mandarinVoiceCount: number;
+  totalVoiceCount: number;
+  manifestLoaded: boolean;
+  manifestVersion: string | null;
+  manifestAvailableCount: number;
+  manifestExpectedCount: number;
+  networkProbeStatus: number | null;
+  networkProbeMimeType: string | null;
+  lastStartupLatencyMs: number | null;
+  lastErrorVi: string | null;
+}
 
 export type VoiceInitStatus =
   | 'unsupported'
@@ -359,6 +467,7 @@ export type AudioSpeed = 'normal' | 'slow';
 
 export interface UserPreferences {
   audioSpeed: AudioSpeed;
+  audioMode?: AudioPlaybackMode;
   dailyGoalXp: number;
   showPinyinDefault: boolean;
   showTranslationDefault: boolean;

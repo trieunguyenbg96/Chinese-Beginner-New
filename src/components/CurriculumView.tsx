@@ -65,6 +65,24 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
     ? CURRICULUM_LESSONS.find((l) => l.id === selectedLessonId)
     : undefined;
 
+  useEffect(() => {
+    if (!activeLesson || activeLesson.status !== 'available') return;
+    const hints: { id?: string; hanzi: string; audioAsset?: string }[] = [];
+    for (const v of HSK1_VOCABULARY) {
+      if (activeLesson.vocabIds.includes(v.id)) {
+        hints.push({ id: `voc-${v.id}`, hanzi: v.hanzi, audioAsset: v.audioAsset });
+      }
+    }
+    for (const sec of activeLesson.sections) {
+      for (const ex of sec.examples || []) {
+        if (hints.length >= 12) break;
+        hints.push({ hanzi: ex.hanzi });
+      }
+      if (hints.length >= 12) break;
+    }
+    audioService.preloadTargets(hints);
+  }, [activeLesson]);
+
   const hanziSizeClass =
     progress.preferences.hanziSize === 'large'
       ? 'text-2xl sm:text-3xl'

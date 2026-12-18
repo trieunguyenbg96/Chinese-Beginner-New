@@ -28,6 +28,7 @@ export const LEGACY_LESSON_ID_MAP: Record<string, string> = {
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   audioSpeed: 'normal',
+  audioMode: 'auto',
   dailyGoalXp: 50,
   showPinyinDefault: true,
   showTranslationDefault: true,
@@ -152,6 +153,10 @@ export function validateUserProgressPayload(
   const prefs = obj.preferences as Record<string, unknown>;
   const normalizedPreferences: UserPreferences = {
     audioSpeed: prefs.audioSpeed === 'slow' ? 'slow' : 'normal',
+    audioMode:
+      prefs.audioMode === 'static_first' || prefs.audioMode === 'native_tts'
+        ? prefs.audioMode
+        : 'auto',
     dailyGoalXp:
       typeof prefs.dailyGoalXp === 'number' &&
       prefs.dailyGoalXp >= 10 &&

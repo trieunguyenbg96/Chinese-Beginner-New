@@ -638,6 +638,7 @@ export default function App() {
       progress.preferences.preferredVoiceURI ?? null
     );
     audioService.setPlaybackRate(progress.preferences.audioSpeed);
+    audioService.setAudioMode(progress.preferences.audioMode ?? 'auto');
     audioService.setBrowserManagedConfirmed(
       Boolean(progress.preferences.browserManagedTtsConfirmed)
     );
@@ -647,6 +648,7 @@ export default function App() {
   }, [
     progress.preferences.preferredVoiceURI,
     progress.preferences.audioSpeed,
+    progress.preferences.audioMode,
     progress.preferences.browserManagedTtsConfirmed,
     progress.preferences.serverTtsEndpoint,
   ]);

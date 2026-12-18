@@ -234,6 +234,16 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const allScheduledCount = Object.keys(progress.reviewStates).length;
   const currentDueItem = dueVocabItems.length > 0 ? dueVocabItems[0] : null;
 
+  useEffect(() => {
+    if (subTab === 'srs_flashcards' && dueVocabItems.length > 0) {
+      audioService.preloadTargets(
+        dueVocabItems
+          .slice(0, 4)
+          .map((v) => ({ id: `voc-${v.id}`, hanzi: v.hanzi, audioAsset: v.audioAsset }))
+      );
+    }
+  }, [subTab, dueVocabItems]);
+
   // Active quiz pool (favoring learned words if user chooses & has >= 4)
   const learnedPool = useMemo(() => {
     const ids = new Set(Object.keys(progress.reviewStates));

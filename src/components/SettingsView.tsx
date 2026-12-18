@@ -24,6 +24,11 @@ import {
   History,
   Loader2,
   AlertCircle,
+  Copy,
+  Check,
+  Database,
+  Gauge,
+  Activity,
 } from 'lucide-react';
 import { evaluateGoogleAuthReadiness } from '../config/googleAuthConfig';
 import {
@@ -31,6 +36,7 @@ import {
   audioService,
   BrowserManagedTestOutcome,
   detectBrowserAndOsInfo,
+  formatDiagnosticsReportText,
 } from '../services/audioService';
 import {
   ESSENTIAL_CHINESE_NEW_ENTRIES,
@@ -61,6 +67,10 @@ import {
   LocalRecoverySnapshot,
 } from '../types/authSync';
 import {
+  AudioCacheStats,
+  AudioDiagnosticStatus,
+  AudioDiagnosticsReport,
+  AudioPlaybackMode,
   AudioSourcePriority,
   UserPreferences,
   UserProgress,
@@ -110,18 +120,68 @@ function formatVoiceInitStatusVi(status: VoiceInitStatus): string {
 
 function formatAudioSourcePriorityVi(source: AudioSourcePriority): string {
   switch (source) {
+    case 'cached_static':
+      return 'Ưu tiên 1: Audio tĩnh trong Bộ nhớ đệm thông minh (Tức thì)';
+    case 'hosted_static':
+      return 'Ưu tiên 2: Thư viện Audio MP3 tĩnh tạo sẵn';
     case 'recorded':
-      return 'Ưu tiên 1: Tệp âm thanh bản xứ đã thu âm';
+      return 'Ưu tiên 2: Tệp âm thanh bản xứ đã thu âm';
     case 'system_mandarin_voice':
-      return 'Ưu tiên 2: Giọng tiếng Phổ thông (Mandarin) của hệ thống';
+      return 'Ưu tiên 3: Giọng tiếng Phổ thông (Mandarin) của thiết bị (Native TTS)';
     case 'browser_managed':
       return 'Ưu tiên 3: Trình duyệt tự chọn giọng (zh-CN · Người dùng đã xác nhận)';
     case 'server_tts':
-      return 'Ưu tiên 4: Nguồn TTS máy chủ tùy chọn';
+      return 'Ưu tiên 3 (Phụ): Nguồn TTS máy chủ tùy chọn';
     case 'sample_fallback':
       return 'Âm tiết minh họa (Mandarin TTS)';
     case 'unavailable':
-      return 'Chưa khả dụng (Chờ cài đặt giọng hoặc xác nhận thử nghiệm)';
+      return 'Ưu tiên 4: Chưa khả dụng (Mở Chẩn đoán Âm thanh 2.0 để kiểm tra)';
+  }
+}
+
+function formatBytesVi(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatDiagStatusVi(status: AudioDiagnosticStatus): {
+  label: string;
+  classes: string;
+} {
+  switch (status) {
+    case 'pass':
+      return {
+        label: 'Đạt',
+        classes:
+          'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+      };
+    case 'warn':
+      return {
+        label: 'Cảnh báo',
+        classes:
+          'bg-amber-100/90 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+      };
+    case 'fail':
+      return {
+        label: 'Lỗi',
+        classes:
+          'bg-red-100/90 dark:bg-red-950/70 text-red-800 dark:text-red-300 border-red-200 dark:border-red-800',
+      };
+    case 'info':
+      return {
+        label: 'Thông tin',
+        classes:
+          'bg-blue-100/90 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800',
+      };
+    case 'not_run':
+      return {
+        label: 'Chưa chạy',
+        classes:
+          'bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-400 border-stone-200 dark:border-slate-700',
+      };
   }
 }
 
@@ -170,8 +230,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [serverEndpointSavedMsg, setServerEndpointSavedMsg] = useState<
     string | null
   >(null);
+  const [cacheStats, setCacheStats] = useState<AudioCacheStats | null>(null);
+  const [cacheClearing, setCacheClearing] = useState(false);
+  const [diagReport, setDiagReport] = useState<AudioDiagnosticsReport | null>(
+    null
+  );
+  const [diagRunning, setDiagRunning] = useState(false);
+  const [diagCopied, setDiagCopied] = useState(false);
+
+  const refreshCacheStats = async () => {
+    const stats = await audioService.getCacheStats();
+    setCacheStats(stats);
+  };
 
   useEffect(() => {
+    void refreshCacheStats();
     return audioService.subscribe((nextStatus) => {
       setAudioStatus(nextStatus);
     });
@@ -187,6 +260,100 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const browserOs = detectBrowserAndOsInfo();
   const availableVoices = audioStatus.availableMandarinVoices;
   const hasV1Backup = Boolean(getV1BackupRawJson());
+  const activeAudioMode: AudioPlaybackMode =
+    progress.preferences.audioMode ?? 'auto';
+
+  const handleSelectAudioMode = (mode: AudioPlaybackMode) => {
+    audioService.setAudioMode(mode);
+    onUpdatePreferences({ audioMode: mode });
+    const labelMap: Record<AudioPlaybackMode, string> = {
+      auto: 'Tự động (Khuyến nghị)',
+      static_first: 'Audio chất lượng cao (Ưu tiên audio tạo sẵn)',
+      native_tts: 'Giọng nói thiết bị (Native TTS)',
+    };
+    setAudioFeedbackVi(`Đã chuyển chế độ phát âm sang: ${labelMap[mode]}.`);
+  };
+
+  const handleQuickTestAudio = () => {
+    setAudioFeedbackVi(null);
+    const played = audioService.speak(
+      TEST_HANZI_PHRASE,
+      progress.preferences.audioSpeed,
+      () => {
+        void refreshCacheStats();
+      },
+      'settings-quick-test'
+    );
+    if (!played) {
+      setAudioFeedbackVi(
+        'Chưa thể phát âm ngay — hãy bấm "Chạy chẩn đoán toàn diện" hoặc "Nghe thử phát âm tiếng Trung" bên dưới để kiểm tra chi tiết.'
+      );
+    } else {
+      setAudioFeedbackVi(
+        `Đang phát câu kiểm tra (${TEST_HANZI_PHRASE}) theo chế độ hiện tại...`
+      );
+    }
+  };
+
+  const handleClearAudioCache = async () => {
+    setCacheClearing(true);
+    try {
+      await audioService.clearAudioCache();
+      await refreshCacheStats();
+      setAudioFeedbackVi(
+        'Đã xóa sạch bộ nhớ đệm âm thanh. Toàn bộ tiến độ học tập, XP, SRS và dữ liệu đồng bộ vẫn được giữ nguyên 100%.'
+      );
+    } finally {
+      setCacheClearing(false);
+    }
+  };
+
+  const handleResetAudioSettings = () => {
+    audioService.setAudioMode('auto');
+    audioService.setPlaybackRate('normal');
+    audioService.setPreferredVoice(null);
+    audioService.setServerTtsEndpoint(null);
+    setServerEndpointDraft('');
+    onUpdatePreferences({
+      audioMode: 'auto',
+      audioSpeed: 'normal',
+      preferredVoiceURI: null,
+      showPronunciationIcons: true,
+      autoplayNewVocab: false,
+      serverTtsEndpoint: null,
+    });
+    setAudioFeedbackVi(
+      'Đã khôi phục toàn bộ cài đặt Âm thanh & Phát âm về mặc định (Tự động · 1.0x). Tiến độ học tập không bị thay đổi.'
+    );
+  };
+
+  const handleRunFullDiagnostics = async () => {
+    setDiagRunning(true);
+    setDiagCopied(false);
+    try {
+      const report = await audioService.runDiagnostics({
+        runNetworkProbe: true,
+      });
+      setDiagReport(report);
+      await refreshCacheStats();
+    } finally {
+      setDiagRunning(false);
+    }
+  };
+
+  const handleCopyDiagnosticsReport = async () => {
+    if (!diagReport) return;
+    const safeReportText = formatDiagnosticsReportText(diagReport);
+    try {
+      await navigator.clipboard.writeText(safeReportText);
+      setDiagCopied(true);
+      setTimeout(() => setDiagCopied(false), 3000);
+    } catch {
+      setAudioFeedbackVi(
+        'Trình duyệt không cho phép sao chép tự động. Bạn có thể chọn và sao chép thủ công bảng chẩn đoán bên trên.'
+      );
+    }
+  };
 
   const handleRefreshVoices = () => {
     const refreshed = audioService.refreshVoices();
@@ -646,15 +813,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </section>
 
-      {/* Section 2: Cài đặt phát âm (Pronunciation Settings) */}
+      {/* Section 2: Âm thanh & Phát âm (Universal Audio Engine 2.0) */}
       <section className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs">
-        <div className="space-y-1">
-          <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
-            2. Cài đặt phát âm (Global Interactive Pinyin Audio v1.1)
-          </h2>
-          <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
-            Mọi âm tiết, thanh mẫu, vận mẫu, từ ghép và câu ví dụ có hiển thị Pinyin trong ứng dụng đều có thể bấm trực tiếp để nghe phát âm.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100">
+              2. Âm thanh &amp; Phát âm (Universal Audio Engine {audioStatus.engineVersion})
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+              Hệ thống phát âm đa nền tảng ưu tiên tệp âm thanh tĩnh kèm bộ nhớ đệm thông minh, tự động chuyển sang giọng đọc thiết bị (Native TTS) khi cần và hỗ trợ phát chậm giữ nguyên cao độ.
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border shrink-0 self-start ${
+              audioStatus.canPlayMandarin
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+            }`}
+          >
+            {audioStatus.canPlayMandarin ? (
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {audioStatus.canPlayMandarin
+                ? 'Audio Engine sẵn sàng'
+                : 'Cần kiểm tra / kích hoạt'}
+            </span>
+          </span>
         </div>
 
         {/* Notice if audio is not yet ready */}
@@ -666,11 +853,118 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Trình duyệt chưa hiển thị giọng tiếng Phổ thông (zh-CN / cmn-CN)
               </div>
               <p>
-                Trên một số máy tính bảng/điện thoại Android, danh sách giọng của trình duyệt có thể bị ẩn hoặc nạp chậm. Bạn có thể bấm nút <strong>Nghe thử phát âm tiếng Trung</strong> ở mục <strong>2. Kiểm tra hệ thống phát âm</strong> ngay bên dưới để thử chế độ trình duyệt tự chọn giọng hoặc xem hướng dẫn cài Google Speech Recognition &amp; Synthesis.
+                Trên một số máy tính bảng/điện thoại Android (như ZUX OS / ROM nội địa), danh sách giọng của trình duyệt có thể bị ẩn. Hãy bấm <strong>Nghe thử phát âm tiếng Trung</strong> ở mục <strong>3. Chẩn đoán Âm thanh 2.0</strong> ngay bên dưới để kích hoạt chế độ trình duyệt tự quản lý hoặc xem hướng dẫn cài Google Speech Recognition &amp; Synthesis.
               </p>
             </div>
           </div>
         )}
+
+        {/* Audio Engine Status Summary Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+              <span>Nguồn đang hoạt động</span>
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100 leading-snug">
+              {formatAudioSourcePriorityVi(audioStatus.selectedAudioSource)}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+              <Volume2 className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+              <span>Thư viện Audio tĩnh</span>
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100 tabular-nums">
+              {audioStatus.htmlAudioSupported
+                ? `${audioStatus.staticAudioAvailableCount} / ${audioStatus.staticAudioExpectedCount} tệp MP3 sẵn sàng`
+                : 'HTMLAudio không khả dụng'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+              <Database className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+              <span>Bộ nhớ đệm âm thanh</span>
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100 tabular-nums">
+              {cacheStats
+                ? `${cacheStats.totalUniqueEntries} tệp · ${formatBytesVi(
+                    cacheStats.totalEstimatedBytes
+                  )}`
+                : 'Đang kiểm tra...'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
+            <div className="text-stone-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+              <Gauge className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+              <span>Độ trễ khởi phát gần nhất</span>
+            </div>
+            <div className="font-semibold text-stone-900 dark:text-slate-100 tabular-nums">
+              {audioStatus.lastStartupLatencyMs !== null
+                ? `${Math.round(audioStatus.lastStartupLatencyMs)} ms`
+                : 'Chưa đo (bấm Kiểm tra)'}
+            </div>
+          </div>
+        </div>
+
+        {/* 3-Mode Audio Playback Selector */}
+        <div className="space-y-2.5">
+          <div className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+            Chế độ phát âm (Audio Mode)
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  id: 'auto',
+                  title: 'Tự động (Khuyến nghị)',
+                  desc: 'Ưu tiên bộ nhớ đệm và audio tạo sẵn; tự động dùng giọng đọc thiết bị nếu mục đó chưa có tệp tĩnh.',
+                },
+                {
+                  id: 'static_first',
+                  title: 'Audio chất lượng cao (Ưu tiên tạo sẵn)',
+                  desc: 'Ưu tiên tuyệt đối thư viện MP3 tĩnh khi đã có trong manifest; báo rõ nếu lỗi mạng khi tải tệp tĩnh.',
+                },
+                {
+                  id: 'native_tts',
+                  title: 'Giọng nói thiết bị (Native TTS)',
+                  desc: 'Phát trực tiếp bằng Web Speech API của hệ điều hành, không tải tệp MP3 tĩnh.',
+                },
+              ] as const
+            ).map((opt) => {
+              const selected = activeAudioMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleSelectAudioMode(opt.id)}
+                  aria-pressed={selected}
+                  className={`text-left p-3.5 rounded-xl border transition-colors space-y-1 cursor-pointer ${
+                    selected
+                      ? 'bg-emerald-50/90 dark:bg-emerald-950/50 border-[#059669] ring-1 ring-[#059669]'
+                      : 'bg-[#F8F7F2]/60 dark:bg-slate-900/50 border-stone-200 dark:border-slate-800 hover:border-stone-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-stone-900 dark:text-slate-100 flex items-center justify-between gap-2">
+                    <span>{opt.title}</span>
+                    {selected && (
+                      <CheckCircle2
+                        className="w-4 h-4 text-[#059669] shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-slate-400 leading-relaxed">
+                    {opt.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Mandarin Voice Selector */}
@@ -679,7 +973,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               htmlFor="mandarin-voice-select"
               className="block text-xs font-semibold text-stone-700 dark:text-slate-300"
             >
-              Giọng đọc tiếng Trung (Ưu tiên tiếng Phổ thông Đại lục)
+              Giọng đọc thiết bị dự phòng (Ưu tiên tiếng Phổ thông Đại lục)
             </label>
             <select
               id="mandarin-voice-select"
@@ -722,7 +1016,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {(
                 [
                   { id: 'normal', label: 'Bình thường (1.0x)' },
-                  { id: 'slow', label: 'Chậm rõ âm (~0.75x)' },
+                  { id: 'slow', label: 'Chậm rõ âm (0.75x · giữ cao độ)' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -732,7 +1026,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     audioService.setPlaybackRate(opt.id);
                     onUpdatePreferences({ audioSpeed: opt.id });
                   }}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     progress.preferences.audioSpeed === opt.id
                       ? 'bg-[#059669] text-white border-[#059669]'
                       : 'bg-stone-50 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border-stone-200 dark:border-slate-700'
@@ -743,7 +1037,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ))}
             </div>
             <p className="text-[11px] text-stone-500 dark:text-slate-400 leading-relaxed">
-              Lưu ý sư phạm: Giảm tốc độ giọng đọc tổng hợp (TTS ~0.75x) giúp người mới nghe rõ từng âm tiết, nhưng không thay thế hoàn toàn ngữ điệu tự nhiên của người bản xứ.
+              Chế độ chậm (0.75x) tự động bật <code>preservesPitch</code> cho tệp MP3 tĩnh để giữ đúng thanh điệu tiếng Trung mà không làm méo giọng.
+            </p>
+          </div>
+
+          {/* Quick Audio Engine Actions: Test, Clear Cache, Reset Audio Settings */}
+          <div className="md:col-span-2 pt-3 border-t border-stone-100 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleQuickTestAudio}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Kiểm tra âm thanh</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={cacheClearing}
+                onClick={() => void handleClearAudioCache()}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {cacheClearing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>Xóa bộ nhớ đệm âm thanh</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetAudioSettings}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white hover:bg-stone-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Khôi phục cài đặt âm thanh mặc định</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-stone-500 dark:text-slate-400">
+              Lưu ý an toàn: Xóa bộ nhớ đệm âm thanh hoặc khôi phục cài đặt âm thanh mặc định <strong>không bao giờ</strong> ảnh hưởng đến tiến độ học, XP, SRS hay dữ liệu đồng bộ Google Drive của bạn.
             </p>
           </div>
 
@@ -799,7 +1133,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Section 2: Kiểm tra hệ thống phát âm (Audio Diagnostics Panel) */}
+      {/* Section 3: Chẩn đoán Âm thanh 2.0 (Audio Diagnostics Panel) */}
       <section
         id="audio-diagnostics-panel"
         className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#131F2E] p-6 space-y-6 shadow-2xs scroll-mt-6"
@@ -808,15 +1142,91 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-1">
             <h2 className="text-[20px] font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
               <Stethoscope className="w-5 h-5 text-[#059669]" aria-hidden="true" />
-              <span>3. Kiểm tra hệ thống phát âm</span>
+              <span>3. Chẩn đoán Âm thanh 2.0</span>
             </h2>
             <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
-              Chẩn đoán khả năng phát âm tiếng Trung trên trình duyệt và thiết bị hiện tại (hỗ trợ khắc phục trên máy tính bảng / điện thoại Android).
+              Kiểm tra đầy đủ HTMLAudioElement, Web Audio API, Web Speech API, tính toàn vẹn Audio Manifest, kết nối mạng, bộ nhớ đệm và độ trễ khởi phát thực tế trên thiết bị hiện tại.
             </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={diagRunning}
+              onClick={() => void handleRunFullDiagnostics()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              {diagRunning ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {diagRunning ? 'Đang chẩn đoán...' : 'Chạy chẩn đoán toàn diện'}
+              </span>
+            </button>
+
+            {diagReport && (
+              <button
+                type="button"
+                onClick={() => void handleCopyDiagnosticsReport()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors cursor-pointer"
+              >
+                {diagCopied ? (
+                  <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {diagCopied ? 'Đã sao chép báo cáo' : 'Sao chép báo cáo chẩn đoán'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Diagnostics Grid */}
+        {/* Audio Diagnostics 2.0 Check Results Table (Never fakes PASS before execution!) */}
+        {diagReport ? (
+          <div className="rounded-xl border border-stone-200 dark:border-slate-800 divide-y divide-stone-100 dark:divide-slate-800 overflow-hidden text-xs">
+            <div className="px-4 py-2.5 bg-[#F8F7F2] dark:bg-slate-900/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600 dark:text-slate-400">
+              <span>
+                Kết quả đo lúc {new Date(diagReport.executedAtIso).toLocaleTimeString('vi-VN')} · {diagReport.browserVi} · {diagReport.osVi}
+              </span>
+              <span className="font-mono">
+                Báo cáo đã ẩn toàn bộ token / thông tin tài khoản
+              </span>
+            </div>
+            {diagReport.checks.map((check) => {
+              const badge = formatDiagStatusVi(check.status);
+              return (
+                <div
+                  key={check.id}
+                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white dark:bg-[#131F2E]"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-semibold text-stone-900 dark:text-slate-100">
+                      {check.labelVi}
+                    </div>
+                    <div className="text-[11px] text-stone-600 dark:text-slate-400 leading-relaxed">
+                      {check.detailVi}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 self-start sm:self-center ${badge.classes}`}
+                  >
+                    {badge.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 text-xs text-stone-600 dark:text-slate-300">
+            Trạng thái kiểm tra chuyên sâu: <strong>Chưa chạy</strong>. Bấm <strong>Chạy chẩn đoán toàn diện</strong> ở trên để kiểm tra mạng, Audio Manifest, bộ nhớ đệm và API trình duyệt theo thời gian thực.
+          </div>
+        )}
+
+        {/* Live Environment Snapshot Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
             <div className="text-stone-500 dark:text-slate-400 font-medium">
@@ -829,18 +1239,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
             <div className="text-stone-500 dark:text-slate-400 font-medium">
-              Trạng thái SpeechSynthesis API
+              HTMLAudio / Web Audio / Web Speech
             </div>
             <div className="font-semibold text-stone-900 dark:text-slate-100">
-              {audioStatus.supported
-                ? 'Khả dụng (window.speechSynthesis)'
-                : 'Không được trình duyệt hỗ trợ'}
+              {audioStatus.htmlAudioSupported ? 'HTMLAudio ✓' : 'HTMLAudio ✗'} ·{' '}
+              {audioStatus.webAudioSupported ? 'WebAudio ✓' : 'WebAudio ✗'} ·{' '}
+              {audioStatus.supported ? 'SpeechSynthesis ✓' : 'SpeechSynthesis ✗'}
             </div>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#F8F7F2] dark:bg-slate-900/70 border border-stone-200/80 dark:border-slate-800 space-y-1">
             <div className="text-stone-500 dark:text-slate-400 font-medium">
-              Trạng thái khởi tạo giọng đọc
+              Trạng thái khởi tạo giọng Native TTS
             </div>
             <div className="font-semibold text-stone-900 dark:text-slate-100">
               {formatVoiceInitStatusVi(audioStatus.voiceInitStatus)}
@@ -929,7 +1339,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={handleRefreshVoices}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-stone-800 dark:text-slate-100 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-stone-800 dark:text-slate-100 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 rounded-xl transition-colors cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" aria-hidden="true" />
             <span>Làm mới danh sách giọng</span>
@@ -938,7 +1348,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={handleRunDiagnosticsTest}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors cursor-pointer"
           >
             <Volume2 className="w-4 h-4" aria-hidden="true" />
             <span>Nghe thử phát âm tiếng Trung ({TEST_HANZI_PHRASE})</span>
@@ -947,7 +1357,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={handleStopAudio}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-stone-700 dark:text-slate-200 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
           >
             <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
             <span>Dừng âm thanh</span>
@@ -985,7 +1395,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       'Đã tắt chế độ trình duyệt tự quản lý.'
                     );
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg"
+                  className="px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-lg cursor-pointer"
                 >
                   Tắt chế độ này
                 </button>
@@ -1009,7 +1419,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         'Đã xác nhận! Toàn bộ nút phát âm Pinyin và Từ vựng đã được kích hoạt qua chế độ trình duyệt tự chọn giọng.'
                       );
                     }}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors"
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[#059669] hover:bg-emerald-700 rounded-xl transition-colors cursor-pointer"
                   >
                     Đúng, phát âm tiếng Trung chuẩn — Kích hoạt ngay
                   </button>
@@ -1023,7 +1433,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         'Chế độ dự phòng chưa được bật. Vui lòng xem hướng dẫn cài đặt Google Speech Recognition & Synthesis bên dưới.'
                       );
                     }}
-                    className="px-4 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-xl"
+                    className="px-4 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-stone-300 dark:border-slate-700 rounded-xl cursor-pointer"
                   >
                     Không nghe thấy / Sai giọng
                   </button>
@@ -1038,7 +1448,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-[#059669]" aria-hidden="true" />
             <span>
-              Hướng dẫn cài đặt &amp; bật giọng tiếng Trung trên Android (bao gồm máy tính bảng ZUX OS / ROM nội địa &amp; Chrome for Android)
+              Hướng dẫn cài đặt &amp; bật giọng tiếng Trung trên Android (bao gồm máy tính bảng Lenovo ZUX OS / ROM nội địa &amp; Chrome for Android)
             </span>
           </div>
           <ol className="list-decimal pl-5 space-y-1.5 text-stone-700 dark:text-slate-300 leading-relaxed">
@@ -1060,7 +1470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </ol>
         </div>
 
-        {/* Optional Priority 4: Configurable Server-Side Mandarin TTS Provider */}
+        {/* Optional Configurable Server-Side Mandarin TTS Provider */}
         <div className="pt-2 border-t border-stone-100 dark:border-slate-800 space-y-2">
           <label
             htmlFor="server-tts-endpoint"
@@ -1069,7 +1479,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Nguồn TTS máy chủ tùy chọn (Không bắt buộc — dành cho người tự triển khai backend)
           </label>
           <p className="text-[11px] text-stone-500 dark:text-slate-400">
-            Ứng dụng không yêu cầu API trả phí và không lưu khóa API trên trình duyệt. Nếu bạn tự vận hành một API đọc chữ Hán trả về âm thanh (ví dụ <code>/api/tts</code>), có thể điền địa chỉ tại đây làm lớp dự phòng thứ 4.
+            Ứng dụng không yêu cầu API trả phí và không lưu khóa API trên trình duyệt. Nếu bạn tự vận hành một API đọc chữ Hán trả về âm thanh (ví dụ <code>/api/tts</code>), có thể điền địa chỉ tại đây làm lớp dự phòng bổ sung.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -1083,7 +1493,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={handleSaveServerEndpoint}
-              className="px-3.5 py-2 text-xs font-semibold text-stone-800 dark:text-slate-100 bg-stone-200/80 hover:bg-stone-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+              className="px-3.5 py-2 text-xs font-semibold text-stone-800 dark:text-slate-100 bg-stone-200/80 hover:bg-stone-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
             >
               Lưu nguồn TTS
             </button>
